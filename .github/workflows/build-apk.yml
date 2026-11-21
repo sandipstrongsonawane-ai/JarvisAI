@@ -53,9 +53,9 @@ jobs:
       - name: Locate APK
         id: apk
         run: |
-          APK=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          APK="app/build/outputs/apk/debug/jarvis.apk"
+          if [ ! -f "$APK" ]; then echo "Expected debug APK not found: $APK" >&2; find app/build/outputs/apk -maxdepth 4 -type f -name "*.apk" -print; exit 1; fi
           echo "path=$APK" >> $GITHUB_OUTPUT
-          if [ -z "$APK" ]; then echo "APK not found after successful build" >&2; exit 1; fi
           ls -la "$(dirname "$APK")"
 
       - name: Upload APK (artifact)
