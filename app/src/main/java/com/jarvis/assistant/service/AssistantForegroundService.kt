@@ -37,7 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import java.util.Calendar
-import com.jarvis.assistant.ai.OllamaClient
+import com.jarvis.assistant.ai.DeepSeekClient
 import com.jarvis.assistant.util.ConversationContext
 import com.jarvis.assistant.util.LearningPartner
 import com.jarvis.assistant.util.EmotionalIntelligence
@@ -57,7 +57,7 @@ class AssistantForegroundService : Service() {
     private var callAnnouncer: com.jarvis.assistant.util.IncomingCallAnnouncer? = null
     private lateinit var tts: TextToSpeechHelper
     private lateinit var executor: CommandExecutor
-    private lateinit var ollama: OllamaClient
+    private lateinit var deepSeekClient: DeepSeekClient
     private lateinit var groqClient: com.jarvis.assistant.ai.JarvisLlmClient
     private lateinit var geminiClient: com.jarvis.assistant.ai.GeminiClient
     private val conversationContext = ConversationContext()
@@ -117,14 +117,12 @@ class AssistantForegroundService : Service() {
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
         executor = CommandExecutor(this)
-        val localAiSettings = SettingsManager(this)
-        val ollamaEndpoint = localAiSettings.getOllamaEndpoint().trimEnd('/') + "/api/chat"
-        ollama = OllamaClient(
-            endpoint = ollamaEndpoint,
-            model = localAiSettings.getOllamaModel()
+        // OfflineBrain is the only local command brain. DeepSeek is the primary online reasoning brain.
+        // API keys are read only from encrypted runtime storage and are never embedded in the APK.
+        deepSeekClient = DeepSeekClient(
+            apiKeyProvider = { SettingsManager(this).getDeepSeekApiKey() }
         )
-        // Cloud brains remain optional: use only keys already saved by the user in encrypted storage.
-        // OfflineBrain and local Qwen remain first; Groq/Gemini are fallback providers only.
+        // Keep existing optional Groq/Gemini providers as fallbacks.
         groqClient = com.jarvis.assistant.ai.JarvisLlmClient(
             apiKeyProvider = { SettingsManager(this).getGroqApiKey() }
         )
@@ -392,7 +390,7 @@ class AssistantForegroundService : Service() {
             }
             conversationContext.addMessage(trimmed, isUserInput = true)
             val result = try {
-                ollama.chat(
+                deepSeekClient.chat(
                     userMessage = trimmed,
                     history = history,
                     memoryContext = memory.buildMemoryContext(settings.getUserName()),
@@ -400,10 +398,10 @@ class AssistantForegroundService : Service() {
                 )
             } catch (error: Exception) {
                 android.util.Log.e("JarvisService", "Local attachment chat failed", error)
-                OllamaClient.Result(false, error = error.message ?: "Local AI request failed")
+                DeepSeekClient.Result(false, error = error.message ?: "Local AI request failed")
             }
             val reply = if (result.ok) result.text else
-                "Local Jarvis could not process this attachment. ${result.error ?: "Check that Ollama is running in Termux."}"
+                "Jarvis could not process this attachment. ${result.error ?: "Add a DeepSeek API key in Settings and check internet access."}"
             conversationContext.addMessage(reply, isUserInput = false)
             listener?.onStateChanged(BrainState.SPEAKING)
             listener?.onResponse(reply, false)
@@ -686,7 +684,7 @@ class AssistantForegroundService : Service() {
      * Shared reasoning pipeline used both by on-device voice input and by the PC bridge
      * (Phase 5). Order: weather (needs network+location, handled specially since it doesn't
      * fit the pure offline/cloud split) → file lookup (if a filename was mentioned) →
-     * offline brain → Gemini cloud fallback.
+     * offline brain → DeepSeek online brain → optional Groq/Gemini fallback.
      */
     
     private suspend fun buildMorningBriefing(): String {
@@ -1034,26 +1032,39 @@ class AssistantForegroundService : Service() {
             return it to false
         }
 
-        // Personal Learning Partner is opt-in and uses only the on-device Ollama model.
+        // Personal Learning Partner is opt-in and uses DeepSeek online; its progress stays on this device.
         // It stores topic progress locally; ordinary conversation is left untouched.
-        LearningPartner(this, ollama).handle(speech)?.let {
+        LearningPartner(this, deepSeekClient).handle(speech)?.let {
             offlineBrain.recordInteraction()
             return it to false
         }
 
         // Explicit multi-action requests are planned locally and fully validated before
         // the first device action. Unsupported/sensitive plans fail closed; no partial plan runs.
-        val multiActionPlanner = MultiActionPlanner(ollama)
+        val multiActionPlanner = MultiActionPlanner(deepSeekClient)
         if (multiActionPlanner.looksLikeMultiActionRequest(speech)) {
             val plan = multiActionPlanner.plan(speech)
             if (!plan.ok) {
                 return "I couldn't safely build that action sequence. ${plan.error ?: "Please say the steps more clearly."}" to false
             }
-            val report = MultiStepExecutor(this) { step ->
-                executeAssistantCommand(step)
-            }.execute(plan.steps)
+            val report = withContext(Dispatchers.IO) {
+                MultiStepExecutor(this@AssistantForegroundService) { step ->
+                    executeAssistantCommand(step)
+                }.execute(plan.steps, paceMs = 900L)
+            }
+            val screenText = if (plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
+                report.stepResults.lastOrNull()?.takeIf {
+                    it.isNotBlank() && !it.startsWith("No screen") && !it.startsWith("Screen appears")
+                }
+            } else null
+            val userFacingReport = if (screenText != null) {
+                val prompt = "Read this visible phone screen and help the user choose. If it is YouTube search results, list the distinct song/video titles you can identify and ask one concise question about which exact result to play. If it is a contact search, list matching names and ask which contact is intended. Do not click or send anything. Screen text:\\n" + screenText.take(5000)
+                val answer = deepSeekClient.chat(prompt)
+                if (answer.ok && answer.text.isNotBlank()) answer.text
+                else "Maine screen par ye results dekhe: ${screenText.take(700)}. Kaunsa result select karna hai?"
+            } else report.summary
             offlineBrain.recordInteraction()
-            return report.summary to false
+            return userFacingReport to (screenText != null && SettingsManager(this).getDeepSeekApiKey().isNotBlank())
         }
 
         val offlineReply = try {
@@ -1079,21 +1090,21 @@ class AssistantForegroundService : Service() {
             val history = conversationContext.getRecentMessages(8).map { message ->
                 (if (message.isUserInput) "user" else "assistant") to message.text
             }
-            val localResult = try {
-                ollama.chat(
+            val deepSeekResult = try {
+                deepSeekClient.chat(
                     userMessage = speech,
                     history = history,
                     memoryContext = memory.buildMemoryContext(settings.getUserName()),
                     emotionalGuidance = EmotionalIntelligence.guidanceFor(speech)
                 )
             } catch (error: Exception) {
-                android.util.Log.e("JarvisService", "Local Ollama conversation failed", error)
-                OllamaClient.Result(false, error = error.message ?: "Local AI request failed")
+                android.util.Log.e("JarvisService", "DeepSeek conversation failed", error)
+                DeepSeekClient.Result(false, error = error.message ?: "Local AI request failed")
             }
-            if (localResult.ok) {
-                localResult.text to false
+            if (deepSeekResult.ok) {
+                deepSeekResult.text to false
             } else {
-                android.util.Log.w("JarvisService", "Local AI unavailable: ${localResult.error}")
+                android.util.Log.w("JarvisService", "DeepSeek unavailable: ${deepSeekResult.error}")
                 // Optional cloud fallback: try fast Groq first, then Gemini. No key means no network call.
                 val memoryContext = memory.buildMemoryContext(settings.getUserName())
                 val groqResult = if (settings.getGroqApiKey().isNotBlank()) {
@@ -1119,7 +1130,7 @@ class AssistantForegroundService : Service() {
                     if (geminiReply != null) {
                         geminiReply to true
                     } else {
-                        "Local AI abhi available nahi hai. Ollama start karo; Groq/Gemini keys configured hon to unka fallback bhi try kiya gaya." to false
+                        "Online AI abhi available nahi hai. DeepSeek key ya internet check karo; Groq/Gemini keys hon to fallback bhi try kiya gaya." to false
                     }
                 }
             }
@@ -1131,7 +1142,7 @@ class AssistantForegroundService : Service() {
 
     /**
      * If the user mentioned a filename (e.g. "upi_osint.py padho" or "fix errors in main.py"),
-     * finds it on shared storage, reads it, and hands it to local Ollama along with the
+     * finds it on shared storage, reads it, and hands it to DeepSeek along with the
      * user's original phrasing. Returns null if no filename was mentioned so the normal
      * pipeline continues untouched.
      */
@@ -1157,7 +1168,7 @@ class AssistantForegroundService : Service() {
 
         val settings = SettingsManager(this)
         val result = try {
-            ollama.chat(
+            deepSeekClient.chat(
                 userMessage = combined,
                 history = conversationContext.getRecentMessages(8).map { message ->
                     (if (message.isUserInput) "user" else "assistant") to message.text
@@ -1172,7 +1183,7 @@ class AssistantForegroundService : Service() {
         return if (result != null && result.ok && result.text.isNotBlank()) {
             result.text
         } else {
-            "I found the file, but local Ollama could not process it. ${result?.error ?: "Check that Ollama is running in Termux."}"
+            "I found the file, but DeepSeek could not process it. ${result?.error ?: "Check that Ollama is running in Termux."}"
         }
     }
 
