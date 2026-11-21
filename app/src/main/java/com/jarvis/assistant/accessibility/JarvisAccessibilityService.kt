@@ -225,6 +225,84 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
+    /**
+     * Search the foreground third-party app without guessing a contact or selecting a result.
+     * Returns true only when an editable field was filled or a visible Search control was tapped.
+     * The caller should wait for the next accessibility window update and read the screen.
+     */
+    fun searchVisibleScreen(query: String): Boolean {
+        val value = query.trim()
+        if (value.isBlank()) return false
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString().isNullOrBlank() || root.packageName?.toString() == packageName) return false
+
+        val field = findEditableNode(root)
+        if (field != null) return setNodeText(field, value)
+
+        val search = findNodeByText(root, listOf("search", "search contacts", "search chats", "खोजें", "शोधा"))
+            ?: return false
+        if (!clickNodeOrParent(search)) return false
+        handler.postDelayed({
+            val updated = rootInActiveWindow ?: return@postDelayed
+            val editable = findEditableNode(updated)
+            if (editable != null) setNodeText(editable, value)
+        }, 350L)
+        return true
+    }
+
+    /** Click an exact visible label after the AI has read the current screen and the user chose it. */
+    fun clickVisibleText(label: String): Boolean {
+        val value = label.trim()
+        if (value.isBlank()) return false
+        val root = rootInActiveWindow ?: return false
+        val node = findNodeByText(root, listOf(value)) ?: return false
+        return clickNodeOrParent(node)
+    }
+
+    private fun findEditableNode(node: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
+        if (depth > 24) return null
+        if (node.isEditable && node.isEnabled) return node
+        for (index in 0 until node.childCount) {
+            val child = try { node.getChild(index) } catch (_: Exception) { null } ?: continue
+            findEditableNode(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findNodeByText(
+        root: AccessibilityNodeInfo,
+        labels: List<String>
+    ): AccessibilityNodeInfo? {
+        for (label in labels) {
+            val nodes = try { root.findAccessibilityNodeInfosByText(label) } catch (_: Exception) { null }
+            nodes?.firstOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            current = current.parent
+            depth++
+        }
+        return false
+    }
+
+    private fun setNodeText(node: AccessibilityNodeInfo, value: String): Boolean {
+        return try {
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } catch (error: Exception) {
+            Log.w("JarvisAccessibility", "Could not enter search text", error)
+            false
+        }
+    }
+
     companion object {
         var instance: JarvisAccessibilityService? = null
 
