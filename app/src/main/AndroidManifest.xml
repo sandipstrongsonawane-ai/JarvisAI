@@ -105,6 +105,11 @@
             android:theme="@style/Theme.Jarvis" />
 
         <activity
+            android:name=".hub.DailyLifeManagerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Jarvis" />
+
+        <activity
             android:name=".security.LockScreenActivity"
             android:exported="false"
             android:launchMode="singleInstance"
