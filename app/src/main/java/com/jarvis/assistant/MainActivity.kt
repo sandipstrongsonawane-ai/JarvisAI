@@ -108,6 +108,9 @@ class MainActivity : AppCompatActivity(),
                     onChat = {
                         startActivity(Intent(this, com.jarvis.assistant.chat.ChatActivity::class.java))
                     },
+                    onDostHub = {
+                        startActivity(Intent(this, com.jarvis.assistant.hub.AiDostHubActivity::class.java))
+                    },
                     onSettings = {
                         startActivity(Intent(this, com.jarvis.assistant.settings.SettingsActivity::class.java))
                     },
