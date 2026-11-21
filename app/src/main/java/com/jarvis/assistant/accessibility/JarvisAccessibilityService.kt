@@ -236,7 +236,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         if (root.packageName?.toString().isNullOrBlank() || root.packageName?.toString() == packageName) return false
 
-        val field = findEditableNode(root)
+        val field = findSearchEditableNode(root)
         if (field != null) return setNodeText(field, value)
 
         val search = findNodeByText(root, listOf("search", "search contacts", "search chats", "खोजें", "शोधा"))
@@ -244,7 +244,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         if (!clickNodeOrParent(search)) return false
         handler.postDelayed({
             val updated = rootInActiveWindow ?: return@postDelayed
-            val editable = findEditableNode(updated)
+            val editable = findSearchEditableNode(updated)
             if (editable != null) setNodeText(editable, value)
         }, 350L)
         return true
@@ -255,16 +255,34 @@ class JarvisAccessibilityService : AccessibilityService() {
         val value = label.trim()
         if (value.isBlank()) return false
         val root = rootInActiveWindow ?: return false
-        val node = findNodeByText(root, listOf(value)) ?: return false
+        val node = findExactVisibleNode(root, value) ?: return false
         return clickNodeOrParent(node)
     }
 
-    private fun findEditableNode(node: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
+    private fun findSearchEditableNode(node: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
         if (depth > 24) return null
-        if (node.isEditable && node.isEnabled) return node
+        if (node.isEditable && node.isEnabled) {
+            val id = node.viewIdResourceName.orEmpty().lowercase()
+            val hint = try { node.hintText?.toString().orEmpty().lowercase() } catch (_: Exception) { "" }
+            val label = node.contentDescription?.toString().orEmpty().lowercase()
+            if (id.contains("search") || hint.contains("search") || label.contains("search") ||
+                hint.contains("खोज") || label.contains("खोज")
+            ) return node
+        }
         for (index in 0 until node.childCount) {
             val child = try { node.getChild(index) } catch (_: Exception) { null } ?: continue
-            findEditableNode(child, depth + 1)?.let { return it }
+            findSearchEditableNode(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findExactVisibleNode(root: AccessibilityNodeInfo, expected: String): AccessibilityNodeInfo? {
+        if (root.text?.toString()?.trim()?.equals(expected, ignoreCase = true) == true ||
+            root.contentDescription?.toString()?.trim()?.equals(expected, ignoreCase = true) == true
+        ) return root
+        for (index in 0 until root.childCount) {
+            val child = try { root.getChild(index) } catch (_: Exception) { null } ?: continue
+            findExactVisibleNode(child, expected)?.let { return it }
         }
         return null
     }
