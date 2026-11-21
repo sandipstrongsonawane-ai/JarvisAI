@@ -99,6 +99,38 @@ class TaskListManagerTest {
     }
 
     @Test
+    fun pendingTaskCanBeRescheduledAndPersists() {
+        tasks.add("Submit report")
+        val newDueAt = 1_900_000_000_000L
+
+        val result = tasks.reschedule("1", newDueAt)
+        val reloaded = TaskListManager(context).pending().single()
+
+        assertEquals("Submit report", result.task?.title)
+        assertEquals(newDueAt, reloaded.dueAt)
+    }
+
+    @Test
+    fun ambiguousRescheduleDoesNotChangeAnyTask() {
+        tasks.add("Call office")
+        tasks.add("Call electrician")
+
+        val result = tasks.reschedule("Call", 1_900_000_000_000L)
+
+        assertTrue(result.ambiguous)
+        assertTrue(tasks.pending().all { it.dueAt == null })
+    }
+
+    @Test
+    fun rescheduleCannotChangeCompletedTask() {
+        tasks.add("Finished report")
+        tasks.complete("1")
+
+        assertNull(tasks.reschedule("1", 1_900_000_000_000L).task)
+        assertNull(tasks.completed().single().dueAt)
+    }
+
+    @Test
     fun clearCompletedKeepsPendingTasks() {
         tasks.add("Task one")
         tasks.add("Task two")
