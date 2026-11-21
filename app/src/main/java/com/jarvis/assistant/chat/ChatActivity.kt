@@ -107,7 +107,13 @@ class ChatActivity : AppCompatActivity(), AssistantForegroundService.AssistantLi
             } else false
         }
 
-        addBubble("Jarvis ready. Talk naturally, give a command, or ask me to remember something.", isUser = false)
+        val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT).orEmpty()
+        addBubble(
+            if (initialPrompt.isBlank()) "Jarvis ready. Talk naturally, give a command, or ask me to remember something."
+            else "Workspace opened. Review the suggested starter message and send it when ready.",
+            isUser = false
+        )
+        if (initialPrompt.isNotBlank()) etInput.setText(initialPrompt)
 
         val intent = Intent(this, AssistantForegroundService::class.java)
         startForegroundService(intent)
