@@ -1099,7 +1099,7 @@ class AssistantForegroundService : Service() {
                 )
             } catch (error: Exception) {
                 android.util.Log.e("JarvisService", "DeepSeek conversation failed", error)
-                DeepSeekClient.Result(false, error = error.message ?: "Local AI request failed")
+                DeepSeekClient.Result(false, error = error.message ?: "DeepSeek request failed")
             }
             if (deepSeekResult.ok) {
                 deepSeekResult.text to true
