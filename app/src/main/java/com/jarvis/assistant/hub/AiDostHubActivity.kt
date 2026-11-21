@@ -46,7 +46,7 @@ class AiDostHubActivity : AppCompatActivity() {
             openChat("Dost mode: Talk with me naturally in the user's preferred language. Keep replies concise and friendly.")
         })
         root.addView(action("LEARNING PARTNER", "Start a lesson, take a quiz, or check learning progress.") {
-            openChat("Learning Partner: Ask me what topic I want to learn, then teach it in short steps. Use the existing learning session and progress features.")
+            openChat("Teach me [topic]")
         })
         root.addView(action("DAILY LIFE MANAGER", "Add tasks, track open work, and mark tasks complete.") {
             startActivity(Intent(this, DailyLifeManagerActivity::class.java))
