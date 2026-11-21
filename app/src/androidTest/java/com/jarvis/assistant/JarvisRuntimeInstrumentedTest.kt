@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -35,6 +36,10 @@ class JarvisRuntimeInstrumentedTest {
         try {
             settings.setDeepSeekApiKey(testKey)
             assertEquals(testKey, settings.getDeepSeekApiKey())
+            val encrypted = context.getSharedPreferences("jarvis_secure_api_keys", Context.MODE_PRIVATE)
+                .getString("deepseek", null)
+            assertNotNull(encrypted)
+            assertFalse(encrypted!!.contains(testKey))
         } finally {
             settings.setDeepSeekApiKey("")
         }
@@ -61,6 +66,20 @@ class JarvisRuntimeInstrumentedTest {
         assertEquals("search", result.steps[1].target)
         assertEquals("Rahul", result.steps[1].message)
         assertEquals("read_screen", result.steps[2].action)
+    }
+
+    @Test
+    fun hinglishYoutubeRequestIsRecognizedAsMultiAction() {
+        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        assertTrue(planner.looksLikeMultiActionRequest("YouTube kholkar SRK song lagao"))
+        assertTrue(planner.looksLikeMultiActionRequest("WhatsApp kholo aur Rahul ko search karo"))
+    }
+
+    @Test
+    fun missingDeepSeekKeyFailsClosedWithoutNetwork() = runBlocking {
+        val result = DeepSeekClient { "" }.chat("Hello Jarvis")
+        assertFalse(result.ok)
+        assertTrue(result.error.orEmpty().contains("API key missing"))
     }
 
     @Test
