@@ -31,6 +31,26 @@ class SettingsManager(context: Context) {
     fun setPreferCloudVoice(enabled: Boolean) =
         prefs.edit().putBoolean("prefer_cloud_voice", enabled).apply()
 
+    // Local-only Ollama runtime. Cloud hosts are intentionally not accepted.
+    fun getOllamaEndpoint(): String =
+        prefs.getString("ollama_endpoint", "http://127.0.0.1:11434") ?: "http://127.0.0.1:11434"
+
+    fun setOllamaEndpoint(value: String) {
+        val normalized = value.trim().trimEnd('/').removeSuffix("/api/chat")
+        if (normalized == "http://127.0.0.1:11434" || normalized == "http://localhost:11434") {
+            prefs.edit().putString("ollama_endpoint", normalized).apply()
+        }
+    }
+
+    fun getOllamaModel(): String = prefs.getString("ollama_model", "qwen3:1.7b") ?: "qwen3:1.7b"
+
+    fun setOllamaModel(value: String) {
+        val model = value.trim()
+        if (model.matches(Regex("^[A-Za-z0-9._:-]{1,80}$"))) {
+            prefs.edit().putString("ollama_model", model).apply()
+        }
+    }
+
     // Language: "auto" | "en" | "hi" | "en-GB"
     fun getAssistantLanguage(): String = prefs.getString("assistant_lang", "auto") ?: "auto"
     fun setAssistantLanguage(lang: String) = prefs.edit().putString("assistant_lang", lang).apply()
