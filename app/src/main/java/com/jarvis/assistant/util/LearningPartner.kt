@@ -82,7 +82,7 @@ class LearningPartner(
         val topic = requestedTopic.ifBlank { store.activeTopic() }
         if (topic.isBlank()) return "Pehle bolo: Teach me [topic]."
         if (topic.length > MAX_TOPIC_CHARS) return "Topic thoda short batao, please."
-        val result = ollama.chat(
+        val result = deepSeek.chat(
             "Create exactly one clear quiz question about: ${topic.take(MAX_TOPIC_CHARS)}. " +
                 "Use the user's language. Do not reveal the answer. Ask the user to reply starting with " +
                 "'Check my answer:'. Keep it short."
@@ -97,7 +97,7 @@ class LearningPartner(
         val topic = store.activeTopic()
         val question = store.pendingQuestion()
         if (topic.isBlank() || question.isBlank()) return "Pehle topic par quiz lo: Quiz me on [topic]."
-        val result = ollama.chat(
+        val result = deepSeek.chat(
             "Evaluate this learner answer. Topic: ${topic.take(MAX_TOPIC_CHARS)}. " +
                 "Question: ${question.take(MAX_QUESTION_CHARS)}. Answer: ${answer.take(MAX_ANSWER_CHARS)}. " +
                 "Start your response with exactly [CORRECT] or [INCORRECT], then briefly explain in the user's language. " +
