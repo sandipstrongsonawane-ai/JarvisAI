@@ -397,14 +397,14 @@ class AssistantForegroundService : Service() {
                     emotionalGuidance = EmotionalIntelligence.guidanceFor(trimmed)
                 )
             } catch (error: Exception) {
-                android.util.Log.e("JarvisService", "Local attachment chat failed", error)
+                android.util.Log.e("JarvisService", "DeepSeek attachment chat failed", error)
                 DeepSeekClient.Result(false, error = error.message ?: "DeepSeek request failed")
             }
             val reply = if (result.ok) result.text else
                 "Jarvis could not process this attachment. ${result.error ?: "Add a DeepSeek API key in Settings and check internet access."}"
             conversationContext.addMessage(reply, isUserInput = false)
             listener?.onStateChanged(BrainState.SPEAKING)
-            listener?.onResponse(reply, false)
+            listener?.onResponse(reply, result.ok)
             tts.speak(
                 if (reply.contains(96.toChar().toString().repeat(3)) || reply.length > 400)
                     "I've displayed the full details on screen for your review."
@@ -1039,7 +1039,7 @@ class AssistantForegroundService : Service() {
             return it to false
         }
 
-        // Explicit multi-action requests are planned locally and fully validated before
+        // Explicit multi-action requests are planned by DeepSeek and fully validated before
         // the first device action. Unsupported/sensitive plans fail closed; no partial plan runs.
         val multiActionPlanner = MultiActionPlanner(deepSeekClient)
         if (multiActionPlanner.looksLikeMultiActionRequest(speech)) {
