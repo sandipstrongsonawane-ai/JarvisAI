@@ -48,8 +48,8 @@ class AiDostHubActivity : AppCompatActivity() {
         root.addView(action("LEARNING PARTNER", "Start a lesson, take a quiz, or check learning progress.") {
             openChat("Learning Partner: Ask me what topic I want to learn, then teach it in short steps. Use the existing learning session and progress features.")
         })
-        root.addView(action("DAILY LIFE MANAGER", "Plan the day, organize tasks, and prepare reminders.") {
-            openChat("Daily Life Manager: Help me plan today. Ask what tasks I have, prioritize them, and suggest reminder times. Do not claim a reminder was created unless Android confirms it.")
+        root.addView(action("DAILY LIFE MANAGER", "Add tasks, track open work, and mark tasks complete.") {
+            startActivity(Intent(this, DailyLifeManagerActivity::class.java))
         })
         root.addView(action("PERSONAL MEMORY", "Review and manage notes stored privately on this phone.") {
             showMemory()
