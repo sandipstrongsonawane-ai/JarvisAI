@@ -48,8 +48,8 @@ import com.jarvis.assistant.util.EmotionalIntelligence
  * continuous SpeechRecognizer usage will drain battery fast and Android will kill it.
  *
  * Command routing is offline-first: OfflineBrain handles supported device actions.
- * Natural conversation and text-file analysis use only the on-device Ollama service;
- * there is no remote LLM fallback when the local model is unavailable.
+ * Natural conversation is local-first (Ollama); already-configured Groq then Gemini
+ * are optional, time-bounded fallbacks only when local inference is unavailable.
  */
 class AssistantForegroundService : Service() {
 
