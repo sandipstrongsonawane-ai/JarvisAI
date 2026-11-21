@@ -1,24 +1,24 @@
 package com.jarvis.assistant.executor
 
-import com.jarvis.assistant.ai.OllamaClient
+import com.jarvis.assistant.ai.DeepSeekClient
 import com.jarvis.assistant.model.ActionType
 import com.jarvis.assistant.model.AssistantCommand
 import org.json.JSONObject
 
 /** Validates a complete local-AI action plan before any device action is executed. */
-class MultiActionPlanner(private val ollama: OllamaClient) {
+class MultiActionPlanner(private val deepSeek: DeepSeekClient) {
     data class PlanResult(val ok: Boolean, val steps: List<AssistantCommand> = emptyList(), val error: String? = null)
 
     suspend fun plan(speech: String): PlanResult {
         if (!looksLikeMultiActionRequest(speech)) return PlanResult(false, error = "Not a multi-action request.")
         val prompt = """
 Convert the user's request into an ordered phone-action plan.
-Return ONLY JSON: {"steps":[{"action":"open_app","target":"Chrome","message":null}]}
+Return ONLY JSON: {"steps":[{"action":"open_app","target":"YouTube","message":null}]}
 Rules:
-- Return 2 to 5 steps in exact requested order.
+- Return 2 to 5 steps in exact requested order. For 'YouTube kholkar SRK song lagao', use open_app YouTube, play_media with the exact SRK search phrase and message 'youtube', then read_screen. For a request to search a contact in an already-open app, use screen_act target 'search' with the contact name in message, then read_screen.
 - Allowed actions only: open_app, toggle_setting, set_volume, media_control, set_timer,
   set_alarm, web_search, play_media, open_clock, focus_mode, open_url, read_screen,
-  screenshot, analyze_screen, open_vision, briefing, recall, debrief.
+  screenshot, analyze_screen, open_vision, screen_act, briefing, recall, debrief.
 - If any requested action is unsupported, ambiguous, or missing required details, return {"steps":[]}.
 - Never invent or silently omit an action. No nested steps, extra fields, Markdown or commentary.
 - open_app target is exact app name; web_search target is query; open_url target is complete URL.
@@ -26,7 +26,7 @@ Rules:
 - set_timer/set_alarm target contains the duration/time explicitly requested.
 User request: ${speech.take(MAX_REQUEST_CHARS)}
 """.trimIndent()
-        val response = ollama.chat(prompt)
+        val response = deepSeek.chat(prompt)
         if (!response.ok) return PlanResult(false, error = response.error ?: "Local planner unavailable.")
         return parsePlan(response.text)
     }
@@ -53,7 +53,7 @@ User request: ${speech.take(MAX_REQUEST_CHARS)}
             ActionType.OPEN_APP.key, ActionType.TOGGLE_SETTING.key, ActionType.SET_VOLUME.key,
             ActionType.MEDIA_CONTROL.key, ActionType.SET_TIMER.key, ActionType.SET_ALARM.key,
             ActionType.WEB_SEARCH.key, ActionType.PLAY_MEDIA.key, ActionType.OPEN_CLOCK.key,
-            ActionType.FOCUS_MODE.key, ActionType.OPEN_URL.key, ActionType.OPEN_VISION.key
+            ActionType.FOCUS_MODE.key, ActionType.OPEN_URL.key, ActionType.OPEN_VISION.key, ActionType.SCREEN_ACT.key
         )
         val steps = mutableListOf<AssistantCommand>()
         for (index in 0 until array.length()) {
@@ -83,11 +83,11 @@ User request: ${speech.take(MAX_REQUEST_CHARS)}
 
     fun looksLikeMultiActionRequest(speech: String): Boolean {
         val lower = speech.lowercase()
-        val connector = listOf(" and then ", " then ", " after that ", " and ", " phir ", " uske baad ", " aur phir ", " aur ")
+        val connector = listOf(" and then ", " then ", " after that ", " and ", " phir ", " uske baad ", " aur phir ", " aur ", " kholkar ", " khol ke ", " खोलकर ", " खोल के ")
             .any { lower.contains(it) }
         if (!connector) return false
         val verbs = listOf("open", "launch", "start", "turn", "switch", "set", "increase", "decrease",
-            "play", "search", "show", "read", "screenshot", "check", "kholo", "chalu", "band",
+            "play", "search", "show", "read", "screenshot", "check", "kholo", "kholkar", "khol ke", "chalu", "band",
             "on karo", "off karo", "bajao", "dikhao", "lagao")
         return verbs.sumOf { verb -> Regex(Regex.escape(verb)).findAll(lower).count() } >= 2
     }
