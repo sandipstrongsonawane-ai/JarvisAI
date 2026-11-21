@@ -58,6 +58,8 @@ class AssistantForegroundService : Service() {
     private lateinit var tts: TextToSpeechHelper
     private lateinit var executor: CommandExecutor
     private lateinit var ollama: OllamaClient
+    private lateinit var groqClient: com.jarvis.assistant.ai.JarvisLlmClient
+    private lateinit var geminiClient: com.jarvis.assistant.ai.GeminiClient
     private val conversationContext = ConversationContext()
     private lateinit var offlineBrain: OfflineBrain
     private lateinit var networkStatus: NetworkStatusManager
@@ -120,6 +122,14 @@ class AssistantForegroundService : Service() {
         ollama = OllamaClient(
             endpoint = ollamaEndpoint,
             model = localAiSettings.getOllamaModel()
+        )
+        // Cloud brains remain optional: use only keys already saved by the user in encrypted storage.
+        // OfflineBrain and local Qwen remain first; Groq/Gemini are fallback providers only.
+        groqClient = com.jarvis.assistant.ai.JarvisLlmClient(
+            apiKeyProvider = { SettingsManager(this).getGroqApiKey() }
+        )
+        geminiClient = com.jarvis.assistant.ai.GeminiClient(
+            apiKeyProvider = { SettingsManager(this).getGeminiApiKey() }
         )
         networkStatus = NetworkStatusManager(this)
         weatherClient = WeatherClient(SettingsManager(this).getOpenWeatherApiKey())
@@ -1084,7 +1094,34 @@ class AssistantForegroundService : Service() {
                 localResult.text to false
             } else {
                 android.util.Log.w("JarvisService", "Local AI unavailable: ${localResult.error}")
-                "My local AI brain is unavailable right now. ${localResult.error ?: "Start Ollama in Termux and try again."}" to false
+                // Optional cloud fallback: try fast Groq first, then Gemini. No key means no network call.
+                val memoryContext = memory.buildMemoryContext(settings.getUserName())
+                val groqResult = if (settings.getGroqApiKey().isNotBlank()) {
+                    try {
+                        groqClient.chat(speech, history, memoryContext)
+                    } catch (error: Exception) {
+                        android.util.Log.w("JarvisService", "Groq fallback failed", error)
+                        com.jarvis.assistant.ai.JarvisLlmClient.Result(false, "", error.message)
+                    }
+                } else null
+                if (groqResult?.ok == true && groqResult.text.isNotBlank()) {
+                    groqResult.text to true
+                } else {
+                    val geminiReply = if (settings.getGeminiApiKey().isNotBlank()) {
+                        try {
+                            val command = geminiClient.getCommand(speech)
+                            command.takeIf { it.action == "reply" }?.message?.takeIf { it.isNotBlank() }
+                        } catch (error: Exception) {
+                            android.util.Log.w("JarvisService", "Gemini fallback failed", error)
+                            null
+                        }
+                    } else null
+                    if (geminiReply != null) {
+                        geminiReply to true
+                    } else {
+                        "Local AI abhi available nahi hai. Ollama start karo; Groq/Gemini keys configured hon to unka fallback bhi try kiya gaya." to false
+                    }
+                }
             }
         }
 
