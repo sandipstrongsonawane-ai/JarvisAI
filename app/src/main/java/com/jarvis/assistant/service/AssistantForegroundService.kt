@@ -909,6 +909,28 @@ class AssistantForegroundService : Service() {
             }.joinToString("; ")
         }
 
+        val rescheduleMatch = Regex(
+            "^(?:reschedule task|postpone task|task reschedule|task kal karo)\\s+(.+?)\\s+(?:to|for)\\s+(today|tomorrow)$",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (rescheduleMatch != null) {
+            val reference = rescheduleMatch.groupValues[1].trim()
+            val dueLabel = rescheduleMatch.groupValues[2].lowercase()
+            val dueAt = java.util.Calendar.getInstance().apply {
+                if (dueLabel == "tomorrow") add(java.util.Calendar.DAY_OF_YEAR, 1)
+                set(java.util.Calendar.HOUR_OF_DAY, 23)
+                set(java.util.Calendar.MINUTE, 59)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val result = manager.reschedule(reference, dueAt)
+            return when {
+                result.task != null -> "Rescheduled ${result.task.title} to $dueLabel."
+                result.ambiguous -> "Ek se zyada tasks match hue. Number se batao, jaise: reschedule task 1 to tomorrow."
+                else -> "Matching pending task nahi mila. My tasks bolo to list dekh sakte ho."
+            }
+        }
+
         val completeMatch = Regex(
             "^(?:complete task|task complete|task done|mark task done|kaam complete karo)\\s*[:,-]?\\s*(.+)$",
             RegexOption.IGNORE_CASE
