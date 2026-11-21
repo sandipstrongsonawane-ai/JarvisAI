@@ -1,7 +1,7 @@
 package com.jarvis.assistant.util
 
 import android.content.Context
-import com.jarvis.assistant.ai.OllamaClient
+import com.jarvis.assistant.ai.DeepSeekClient
 
 /**
  * Explicit, on-device learning sessions. Nothing is inferred or tracked in the background:
@@ -9,7 +9,7 @@ import com.jarvis.assistant.ai.OllamaClient
  */
 class LearningPartner(
     context: Context,
-    private val ollama: OllamaClient
+    private val deepSeek: DeepSeekClient
 ) {
     private val store = LearningProgressStore(context)
 
@@ -67,12 +67,12 @@ class LearningPartner(
 
     private suspend fun teach(topic: String): String {
         if (topic.length > MAX_TOPIC_CHARS) return "Topic thoda short batao, please."
-        val result = ollama.chat(
+        val result = deepSeek.chat(
             "Teach the user about: ${topic.take(MAX_TOPIC_CHARS)}. Use the user's language. " +
                 "Give one beginner-friendly micro-lesson with at most 3 short points, one practical example, " +
                 "and exactly one small practice task. Be accurate; if uncertain, say so. Keep it concise."
         )
-        if (!result.ok) return "Learning lesson nahi bana paya. ${result.error ?: "Check local Ollama."}"
+        if (!result.ok) return "Learning lesson nahi bana paya. ${result.error ?: "Add a DeepSeek API key in Jarvis Settings and check the internet connection."}"
         store.startTopic(topic)
         store.recordLesson()
         return result.text
@@ -87,7 +87,7 @@ class LearningPartner(
                 "Use the user's language. Do not reveal the answer. Ask the user to reply starting with " +
                 "'Check my answer:'. Keep it short."
         )
-        if (!result.ok) return "Quiz question nahi bana paya. ${result.error ?: "Check local Ollama."}"
+        if (!result.ok) return "Quiz question nahi bana paya. ${result.error ?: "Add a DeepSeek API key in Jarvis Settings and check the internet connection."}"
         store.startTopic(topic)
         store.savePendingQuestion(result.text)
         return result.text
@@ -103,7 +103,7 @@ class LearningPartner(
                 "Start your response with exactly [CORRECT] or [INCORRECT], then briefly explain in the user's language. " +
                 "Be fair; accept equivalent wording. If the answer is partly right, use [INCORRECT] and explain what is missing."
         )
-        if (!result.ok) return "Answer check nahi ho paya. ${result.error ?: "Check local Ollama."}"
+        if (!result.ok) return "Answer check nahi ho paya. ${result.error ?: "Add a DeepSeek API key in Jarvis Settings and check the internet connection."}"
         val marker = result.text.trimStart().take(12)
         if (marker.startsWith("[CORRECT]")) store.recordQuiz(correct = true)
         else if (marker.startsWith("[INCORRECT]")) store.recordQuiz(correct = false)
