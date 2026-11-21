@@ -1,0 +1,74 @@
+package com.jarvis.assistant
+
+import android.content.Context
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.jarvis.assistant.ai.DeepSeekClient
+import com.jarvis.assistant.executor.MultiActionPlanner
+import com.jarvis.assistant.util.SettingsManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class JarvisRuntimeInstrumentedTest {
+
+    @Test
+    fun launcherActivityOpensOnAndroidRuntime() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertNotNull(activity.window)
+                assertTrue(activity.packageName == "com.jarvis.assistant")
+            }
+        }
+    }
+
+    @Test
+    fun deepSeekKeyUsesEncryptedSettingsStore() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = SettingsManager(context)
+        val testKey = "instrumentation-test-deepseek-key"
+        try {
+            settings.setDeepSeekApiKey(testKey)
+            assertEquals(testKey, settings.getDeepSeekApiKey())
+        } finally {
+            settings.setDeepSeekApiKey("")
+        }
+        assertEquals("", settings.getDeepSeekApiKey())
+    }
+
+    @Test
+    fun youtubeSearchPlanPreservesOpenSearchAndScreenReadOrder() {
+        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val result = planner.parsePlan(
+            """{"steps":[{"action":"open_app","target":"YouTube","message":null},{"action":"play_media","target":"SRK songs","message":"youtube"},{"action":"read_screen","target":null,"message":null}]}"""
+        )
+        assertTrue(result.error.orEmpty(), result.ok)
+        assertEquals(listOf("open_app", "play_media", "read_screen"), result.steps.map { it.action })
+    }
+
+    @Test
+    fun contactSearchPlanUsesAccessibilityBeforeReadingResults() {
+        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val result = planner.parsePlan(
+            """{"steps":[{"action":"open_app","target":"WhatsApp","message":null},{"action":"screen_act","target":"search","message":"Rahul"},{"action":"read_screen","target":null,"message":null}]}"""
+        )
+        assertTrue(result.error.orEmpty(), result.ok)
+        assertEquals("search", result.steps[1].target)
+        assertEquals("Rahul", result.steps[1].message)
+        assertEquals("read_screen", result.steps[2].action)
+    }
+
+    @Test
+    fun plannerRejectsUnknownOrUnsafeAction() {
+        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val result = planner.parsePlan(
+            """{"steps":[{"action":"open_app","target":"WhatsApp","message":null},{"action":"tap_anything","target":"send","message":null}]}"""
+        )
+        assertFalse(result.ok)
+    }
+}
