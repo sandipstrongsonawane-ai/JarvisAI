@@ -1269,6 +1269,27 @@ private fun setAlarm(target: String?): String {
 
     private fun runScreenAct(cmd: AssistantCommand): String {
         try { com.jarvis.assistant.ui.HudController.executing() } catch (_: Exception) {}
+        val accessibility = JarvisAccessibilityService.instance
+        when (cmd.target?.trim()?.lowercase()) {
+            "search" -> {
+                val query = cmd.message?.trim().orEmpty()
+                if (query.isBlank()) return "What should I search for on this screen?"
+                return if (accessibility?.searchVisibleScreen(query) == true) {
+                    "Searching the current app for $query. I will read the visible results next."
+                } else {
+                    "I couldn't find an accessible search field in the current app. No result was selected."
+                }
+            }
+            "click" -> {
+                val label = cmd.message?.trim().orEmpty()
+                if (label.isBlank()) return "Which visible result should I select?"
+                return if (accessibility?.clickVisibleText(label) == true) {
+                    "Selected the visible item labelled $label."
+                } else {
+                    "I couldn't find a clickable item labelled $label. Nothing was selected."
+                }
+            }
+        }
         val text = com.jarvis.assistant.util.ScreenActHelper.captureText()
         val plan = com.jarvis.assistant.util.ScreenActHelper.plan(context, text, cmd.message)
         if (plan.action != null) {
