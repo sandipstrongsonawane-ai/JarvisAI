@@ -69,6 +69,7 @@ class AssistantForegroundService : Service() {
     private lateinit var voiceAuth: com.jarvis.assistant.voice.VoiceAuthManager
     private var voicuteWake: com.voicute.wakeword.VoicuteWakeWordEngine? = null
     private var voiceSessionVerified = false
+    @Volatile private var awaitingScreenChoice = false
     private val scope = CoroutineScope(Dispatchers.Main)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var proactive: com.jarvis.assistant.util.ProactiveAlertManager? = null
@@ -1008,6 +1009,31 @@ class AssistantForegroundService : Service() {
             }
         }
 
+        // After a screen-reading question, accept only a visible exact result label from the user.
+        if (awaitingScreenChoice) {
+            val choice = speech.trim()
+            if (choice.equals("cancel", true) || choice.equals("stop", true) ||
+                choice.equals("nahi", true) || choice.equals("rehne do", true)
+            ) {
+                awaitingScreenChoice = false
+                return "Theek hai, selection cancel kar diya." to false
+            }
+            val selectedLabel = Regex("^(?:select|choose|click|play|open|ye|this)\\s+(.+)$", RegexOption.IGNORE_CASE)
+                .find(choice)?.groupValues?.get(1)?.trim() ?: choice
+            val accessibility = com.jarvis.assistant.accessibility.JarvisAccessibilityService.instance
+            if (accessibility?.clickVisibleText(selectedLabel) == true) {
+                awaitingScreenChoice = false
+                return "Visible result '$selectedLabel' select kar diya. App ka response check kar lo." to false
+            }
+            val looksLikeSelection = choice.length <= 100 &&
+                (choice.matches(Regex("(?i)^(?:first|second|third|fourth|1|2|3|4)(?:\\s+one)?$")) ||
+                    Regex("(?i)^(?:select|choose|click|play|open|ye|this)\\s+").containsMatchIn(choice))
+            if (looksLikeSelection) {
+                return "Ye exact label screen par nahi mila. Jo title ya contact screen par dikh raha hai, wahi bolkar select karo." to false
+            }
+            awaitingScreenChoice = false
+        }
+
         // Daily Life Manager task commands stay fully on-device; no LLM or network call.
         dailyTaskReply(speech)?.let {
             offlineBrain.recordInteraction()
@@ -1054,9 +1080,10 @@ class AssistantForegroundService : Service() {
             }
             val screenText = if (plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
                 report.stepResults.lastOrNull()?.takeIf {
-                    it.isNotBlank() && !it.startsWith("No screen") && !it.startsWith("Screen appears")
+                    it.isNotBlank() && !it.startsWith("No screen") && !it.startsWith("Screen appears") && !it.startsWith("Accessibility is off")
                 }
             } else null
+            if (screenText != null) awaitingScreenChoice = true
             val userFacingReport = if (screenText != null) {
                 val prompt = "Read this visible phone screen and help the user choose. If it is YouTube search results, list the distinct song/video titles you can identify and ask one concise question about which exact result to play. If it is a contact search, list matching names and ask which contact is intended. Do not click or send anything. Screen text:\\n" + screenText.take(5000)
                 val answer = deepSeekClient.chat(prompt)
