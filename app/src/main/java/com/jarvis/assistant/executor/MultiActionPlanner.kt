@@ -46,7 +46,7 @@ User request: ${speech.take(MAX_REQUEST_CHARS)}
             ActionType.MEDIA_CONTROL.key, ActionType.SET_TIMER.key, ActionType.SET_ALARM.key,
             ActionType.WEB_SEARCH.key, ActionType.PLAY_MEDIA.key, ActionType.OPEN_CLOCK.key,
             ActionType.FOCUS_MODE.key, ActionType.OPEN_URL.key, ActionType.READ_SCREEN.key,
-            ActionType.SCREENSHOT.key, ActionType.ANALYZE_SCREEN.key, ActionType.OPEN_VISION.key,
+            ActionType.SCREENSHOT.key, ActionType.ANALYZE_SCREEN.key, ActionType.OPEN_VISION.key, ActionType.SCREEN_ACT.key,
             ActionType.BRIEFING.key, ActionType.RECALL.key, ActionType.DEBRIEF.key
         )
         val requiresTarget = setOf(
