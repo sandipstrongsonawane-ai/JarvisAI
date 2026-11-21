@@ -81,7 +81,10 @@ EXAMPLES:
                 return@withContext Result(false, "", "Empty message")
             }
             val messages = JSONArray()
-            messages.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+            val systemPrompt = if (memoryContext.isNotBlank()) {
+                SYSTEM_PROMPT + "\n\nRelevant user memory (use only when helpful; never invent facts):\n" + memoryContext.take(3000)
+            } else SYSTEM_PROMPT
+            messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
             history.takeLast(8).forEach { (role, content) ->
                 val r = if (role == "assistant") "assistant" else "user"
                 messages.put(JSONObject().put("role", r).put("content", content))
@@ -116,7 +119,7 @@ Use reply for normal conversation. Parameter rules:
 - set_alarm target is 24-hour HH:mm. set_timer target is total seconds as a number string.
 - play_media target is the song/search query and message may specify spotify, youtube music, or youtube.\n- navigate target is the exact destination/place; message is driving, walking, cycling, or transit.
 - web_search target is the search query. set_reminder target is minutes and message is reminder text.
-Never claim an action is already done. For multiple actions use ordered multi_step steps without nesting. Understand Hindi, English and Hinglish only; match the user's language naturally. Do not generate Marathi. Keep command targets and message bodies accurate. JSON only, no markdown.
+Never claim an action is already done. For multiple actions use ordered multi_step steps without nesting. Default to natural Hindi/Hinglish with a warm Maharashtra/Indian tone; understand Marathi and English too, and reply in Marathi when spoken to in Marathi. Keep command targets and message bodies accurate. JSON only, no markdown.
 """ + if (memoryContext.isNotBlank()) "\nMemory context:\n$memoryContext" else ""
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", prompt))
@@ -215,8 +218,8 @@ Never claim an action is already done. For multiple actions use ordered multi_st
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "application/json")
                 doOutput = true
-                connectTimeout = 20_000
-                readTimeout = 45_000
+                connectTimeout = 6_000
+                readTimeout = 14_000
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
 
