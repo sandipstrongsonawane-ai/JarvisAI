@@ -37,6 +37,10 @@ import java.io.ByteArrayOutputStream
 
 class ChatActivity : AppCompatActivity(), AssistantForegroundService.AssistantListener {
 
+    companion object {
+        const val EXTRA_INITIAL_PROMPT = "com.jarvis.assistant.chat.EXTRA_INITIAL_PROMPT"
+    }
+
     private var service: AssistantForegroundService? = null
     private var bound = false
     private val scope = CoroutineScope(Dispatchers.Main)
