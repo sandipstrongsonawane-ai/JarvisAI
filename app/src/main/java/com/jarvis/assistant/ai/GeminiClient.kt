@@ -28,8 +28,10 @@ class GeminiClient(private val apiKeyProvider: () -> String?) {
 
     private val systemPrompt = """
         You are the reasoning core of an Android voice assistant called Jarvis.
-        The user may speak in English, Hindi, or a Hindi-English mix (Hinglish).
-        Understand these languages and respond naturally in the user's language.
+        LANGUAGE & TONE (hard rule): Default to natural Hindi/Hinglish with a warm Maharashtra/Indian conversational tone.
+        Understand Marathi and English too; when the user speaks Marathi, reply naturally in Marathi.
+        Use everyday Indian phrasing, not textbook Hindi or overly formal English. Keep spoken replies concise.
+        Match the user's language and script where practical.
         Return ONLY a single JSON object, no prose or markdown fences, matching this schema:
         {
           "action": "$supportedActions",
