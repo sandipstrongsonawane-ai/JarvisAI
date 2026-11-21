@@ -29,7 +29,6 @@ import androidx.core.content.ContextCompat
 import com.jarvis.assistant.R
 import com.jarvis.assistant.ai.GeminiClient
 import com.jarvis.assistant.ai.JarvisLlmClient
-import com.jarvis.assistant.ai.OllamaClient
 import com.jarvis.assistant.util.PersistentMemory
 import com.jarvis.assistant.util.SettingsManager
 import com.jarvis.assistant.voice.TextToSpeechHelper
@@ -263,56 +262,8 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         root.addView(sectionCard {
-            addView(sectionTitle("Local AI — Ollama"))
-            addView(bodyText("On-device Termux Ollama only. No cloud LLM fallback. Default: Qwen3 1.7B. Changes are used when the assistant service starts."))
-            val endpointInput = hudEditText(settings.getOllamaEndpoint()).apply {
-                hint = "http://127.0.0.1:11434"
-                setSingleLine(true)
-            }
-            val modelInput = hudEditText(settings.getOllamaModel()).apply {
-                hint = "qwen3:1.7b"
-                setSingleLine(true)
-            }
-            val status = bodyText("Local model: ${settings.getOllamaModel()}")
-            addView(bodyText("LOCAL SERVER"))
-            addView(endpointInput)
-            addView(bodyText("MODEL NAME"))
-            addView(modelInput)
-            addView(status)
-            addView(hudButton("SAVE LOCAL AI SETTINGS") {
-                val endpoint = endpointInput.text.toString().trim().trimEnd('/').removeSuffix("/api/chat")
-                val model = modelInput.text.toString().trim()
-                if (endpoint != "http://127.0.0.1:11434" && endpoint != "http://localhost:11434") {
-                    toast("Only local Termux Ollama addresses are allowed.")
-                } else if (!model.matches(Regex("^[A-Za-z0-9._:-]{1,80}$"))) {
-                    toast("Enter a valid local Ollama model name.")
-                } else {
-                    settings.setOllamaEndpoint(endpoint)
-                    settings.setOllamaModel(model)
-                    status.text = "Saved. Restart Jarvis service to apply: $model"
-                    toast("Local AI settings saved.")
-                }
-            })
-            addView(hudButton("TEST LOCAL OLLAMA CONNECTION", filled = true) {
-                val endpoint = endpointInput.text.toString().trim().trimEnd('/').removeSuffix("/api/chat")
-                val model = modelInput.text.toString().trim()
-                if ((endpoint != "http://127.0.0.1:11434" && endpoint != "http://localhost:11434") ||
-                    !model.matches(Regex("^[A-Za-z0-9._:-]{1,80}$"))
-                ) {
-                    toast("Check local server address and model name.")
-                } else {
-                    status.text = "Testing local Ollama…"
-                    scope.launch {
-                        val result = OllamaClient(
-                            endpoint = "$endpoint/api/chat",
-                            model = model
-                        ).chat("Reply with only the word OK.")
-                        status.text = if (result.ok) "Connected — $model replied: ${result.text.take(80)}"
-                            else "Connection failed: ${result.error.orEmpty()}"
-                        toast(if (result.ok) "Local Ollama connected." else "Local Ollama test failed.")
-                    }
-                }
-            })
+            addView(sectionTitle("Offline Brain"))
+            addView(bodyText("Jarvis OfflineBrain remains the on-device command brain. Qwen/Ollama has been removed. When internet and a saved DeepSeek key are available, DeepSeek handles online reasoning and action planning."))
         })
 
         root.addView(sectionCard {
@@ -370,7 +321,12 @@ class SettingsActivity : AppCompatActivity() {
         
         root.addView(sectionCard {
             addView(sectionTitle("Cloud AI & Voice API Keys"))
-            addView(bodyText("Keys are encrypted on this phone and are not embedded in the APK. Groq is tried first; Gemini is the fallback."))
+            addView(bodyText("Provider keys are encrypted on this phone and are never embedded in the APK. DeepSeek is the primary online brain; Groq and Gemini remain optional fallbacks."))
+            val deepSeekInput = hudEditText(settings.getDeepSeekApiKey()).apply {
+                hint = "DeepSeek API key"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+            }
             val groqInput = hudEditText(settings.getGroqApiKey()).apply {
                 hint = "Groq API key"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -395,6 +351,8 @@ class SettingsActivity : AppCompatActivity() {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setSingleLine(true)
             }
+            addView(bodyText("DEEPSEEK — PRIMARY ONLINE BRAIN"))
+            addView(deepSeekInput)
             addView(bodyText("GROQ"))
             addView(groqInput)
             addView(bodyText("GEMINI"))
@@ -413,10 +371,12 @@ class SettingsActivity : AppCompatActivity() {
                 } else {
                     InputType.TYPE_TEXT_VARIATION_PASSWORD
                 }
+                deepSeekInput.inputType = type
                 groqInput.inputType = type
                 geminiInput.inputType = type
                 elevenLabsInput.inputType = type
                 weatherInput.inputType = type
+                deepSeekInput.setSelection(deepSeekInput.text.length)
                 groqInput.setSelection(groqInput.text.length)
                 geminiInput.setSelection(geminiInput.text.length)
                 elevenLabsInput.setSelection(elevenLabsInput.text.length)
@@ -428,6 +388,7 @@ class SettingsActivity : AppCompatActivity() {
                     toast("Invalid ElevenLabs voice ID. No API keys were changed.")
                 } else {
                     // Validate every field before writing any provider setting.
+                    settings.setDeepSeekApiKey(deepSeekInput.text.toString().trim())
                     settings.setGroqApiKey(groqInput.text.toString().trim())
                     settings.setGeminiApiKey(geminiInput.text.toString().trim())
                     settings.setElevenLabsApiKey(elevenLabsInput.text.toString().trim())
@@ -435,6 +396,9 @@ class SettingsActivity : AppCompatActivity() {
                     settings.setOpenWeatherApiKey(weatherInput.text.toString().trim())
                     toast("API keys and voice ID saved securely on this phone.")
                 }
+            })
+            addView(hudButton("TEST DEEPSEEK CONNECTION") {
+                testCloudKey("DeepSeek", deepSeekInput.text.toString().trim())
             })
             addView(hudButton("TEST GROQ CONNECTION") {
                 testCloudKey("Groq", groqInput.text.toString().trim())
@@ -587,13 +551,15 @@ class SettingsActivity : AppCompatActivity() {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    if (provider == "Groq") {
+                    if (provider == "DeepSeek") {
+                        val response = com.jarvis.assistant.ai.DeepSeekClient(apiKeyProvider = { key })
+                            .chat("Reply with only the word OK.")
+                        if (response.ok) "DeepSeek generation successful."
+                        else "DeepSeek generation failed: " + response.error.orEmpty().take(180)
+                    } else if (provider == "Groq") {
                         val response = JarvisLlmClient(apiKeyProvider = { key }).chat("Reply with only the word OK.")
-                        if (response.ok) {
-                            "Groq generation successful."
-                        } else {
-                            "Groq generation failed: ${response.error.orEmpty().take(180)}"
-                        }
+                        if (response.ok) "Groq generation successful."
+                        else "Groq generation failed: " + response.error.orEmpty().take(180)
                     } else {
                         val response = GeminiClient(apiKeyProvider = { key })
                             .getCommand("Reply with only the word OK.")
@@ -601,11 +567,8 @@ class SettingsActivity : AppCompatActivity() {
                         if (detail.startsWith("Gemini API error") ||
                             detail.startsWith("Gemini API key missing") ||
                             detail.contains("available models abhi busy", ignoreCase = true)
-                        ) {
-                            "Gemini generation failed: ${detail.take(180)}"
-                        } else {
-                            "Gemini generation successful."
-                        }
+                        ) "Gemini generation failed: " + detail.take(180)
+                        else "Gemini generation successful."
                     }
                 } catch (e: Exception) {
                     "$provider test failed: ${e.message.orEmpty().take(160)}"
