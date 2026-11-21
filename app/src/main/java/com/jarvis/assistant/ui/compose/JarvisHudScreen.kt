@@ -111,6 +111,7 @@ data class JarvisHudActions(
     val onTalk: () -> Unit = {},
     val onReactorTap: () -> Unit = {},
     val onChat: () -> Unit = {},
+    val onDostHub: () -> Unit = {},
     val onSettings: () -> Unit = {},
     val onBriefing: () -> Unit = {},
     val onSystem: () -> Unit = {},
@@ -242,6 +243,10 @@ fun JarvisHudScreen(
             }
 
             Spacer(Modifier.height(12.dp))
+
+            ModuleTile("AI DOST HUB", "Chat, learning, memory & daily planning.", onClick = actions.onDostHub, modifier = Modifier.fillMaxWidth())
+
+            Spacer(Modifier.height(10.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleTile("TODAY'S BRIEFING", "Summary for today.", onClick = actions.onBriefing, modifier = Modifier.weight(1f))
