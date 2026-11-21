@@ -2,8 +2,7 @@
 
 A voice-controlled Android assistant that runs most commands **entirely on-device** —
 no internet required for app control, calls, texts, WhatsApp drafts, settings, time/date,
-math, or notes. When it doesn't recognize something locally *and* you're online, it falls
-back to Google's Gemini API for general conversation.
+math, or notes. When it doesn't recognize something locally, DeepSeek is the primary online reasoning and action-planning brain; configured Groq and Gemini providers remain optional fallbacks.
 
 **Public download (no login):**  
 https://github.com/naveen-anon/JarvisAI/releases/latest/download/app-debug.apk
@@ -15,7 +14,7 @@ https://github.com/naveen-anon/JarvisAI/releases/latest/download/app-debug.apk
 - 🎙️ **Wake word activation** — say "Jarvis" (also Hindi/romanized: जार्विस, jarwis, jaarvis, jarviz)
 - 🔇 **Soft-voice listening** — longer end-of-speech silence + multi-candidate transcripts so quieter speech is less likely to be cut off
 - ⚡ **Fully offline command engine** — works in airplane mode
-- ☁️ **Cloud fallback** — Gemini API for anything the offline brain can't handle
+- ☁️ **Online brain** — DeepSeek first, with optional Groq and Gemini fallbacks; provider keys are encrypted on-device
 - 🔵 **Arc Reactor HUD** — animated, state-aware UI (idle / listening / thinking / speaking)
 - 💬 **Text chat** — type commands when you can't speak (same offline-first brain)
 - 📱 **WhatsApp messages** — open chat with contact + pre-filled text (tap Send once; WhatsApp does not allow silent auto-send)
@@ -36,7 +35,7 @@ https://github.com/naveen-anon/JarvisAI/releases/latest/download/app-debug.apk
 - 🔔 **Lock-screen quick action** — "🎙 Listen" button on the notification, tappable without unlocking
 - 💬 **Feedback screen** — sends straight to the developer's `jarvis-site` backend
 - 🧭 **Smart App Navigator** — handles compound commands like "open Flipkart and search watches under 500"
-- 🤖 **Dual cloud brain** — Gemini or Groq (fast, free-tier Llama) as the online fallback
+- 🤖 **Multi-step agent** — plans app navigation, searches, reads visible results and asks before ambiguous selection
 - 🌊 **Liquid glass UI** — translucent frosted panels with specular top-edge highlights, app-wide
 
 ---
@@ -64,8 +63,7 @@ https://github.com/naveen-anon/JarvisAI/releases/latest/download/app-debug.apk
 | **Weather** | "mausam kaisa hai" *(needs network + location)* |
 | **Routine** | "my routine", "meri routine" |
 
-Anything not recognized offline is sent to **Gemini** only if the device has a *validated*
-internet connection. Otherwise Jarvis says so honestly instead of hanging or crashing.
+Anything not recognized offline is sent to **DeepSeek** when a key and validated internet connection are available. Configured Groq and Gemini are fallbacks. Without a key or network, Jarvis reports that online reasoning is unavailable rather than pretending an action succeeded.
 
 ### WhatsApp note
 Android apps cannot silently send WhatsApp messages without the official Business API.
@@ -88,10 +86,14 @@ AssistantForegroundService
         |        +- matched  -> CommandExecutor (apps, call, SMS, WhatsApp, …)
         |        +- no match -> null
         |
-        +-> if null AND NetworkStatusManager.isOnline():
-                 GeminiClient.getCommand(speech) -> CommandExecutor
+        +-> explicit multi-step request:
+        |        DeepSeekClient -> validated MultiActionPlanner
+        |        -> CommandExecutor -> Accessibility search/read -> ask user to choose
+        |
+        +-> if no offline match:
+                 DeepSeekClient -> optional Groq -> optional Gemini
              else:
-                 honest offline message
+                 honest offline / missing-key message
         |
         v
 TextToSpeechHelper.speak(reply)
@@ -102,7 +104,8 @@ MainActivity / ChatActivity (AssistantListener) updates HUD + bubbles
 
 Optional cloud pieces:
 
-- **Gemini** — conversational / unrecognized commands  
+- **DeepSeek** — primary online reasoning and multi-action planning (API key entered in Settings and encrypted on-device)  
+- **Groq / Gemini** — optional online fallbacks  
 - **OpenWeather** — live weather on HUD + voice  
 - **jarvis-backend** (Cloudflare Worker) — rate-limited `/command` proxy + `/updates` feed  
 
@@ -141,14 +144,15 @@ JarvisAI/
 
 ### Prerequisites
 - JDK 17 + Android SDK (or Android Studio)
-- Free [Gemini API key](https://ai.google.dev/) (cloud fallback only)
+- DeepSeek API key (entered in Jarvis Settings; never embedded in the APK)  
+- Optional Groq and Gemini API keys for fallback
 - Optional [OpenWeatherMap](https://openweathermap.org/api) key for weather
 
 ### Clone & keys
 ```bash
 git clone https://github.com/naveen-anon/JarvisAI.git
 cd JarvisAI
-export GEMINI_API_KEY="your_gemini_key_here"
+# Enter provider keys inside Jarvis → Settings → Cloud AI & Voice API Keys
 export OPENWEATHER_API_KEY="your_openweather_key_here"   # optional
 ```
 
@@ -194,7 +198,7 @@ Accessibility Service (app lock / screen features): enable manually under
 
 ---
 
-## 🛡️ Safety & Reliability
+## 🧪 Android tests\n\nThe CI workflow runs unit tests, builds the debug APK, and runs `connectedDebugAndroidTest` on an Android 14 emulator in the same job.\n\n## 🛡️ Safety & Reliability
 
 - Network and permission failures are caught; the service speaks an error instead of crashing.
 - Notes live in `SharedPreferences` and survive process death.
