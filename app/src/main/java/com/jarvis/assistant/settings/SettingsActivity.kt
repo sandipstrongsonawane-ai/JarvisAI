@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.jarvis.assistant.R
 import com.jarvis.assistant.ai.GeminiClient
 import com.jarvis.assistant.ai.JarvisLlmClient
+import com.jarvis.assistant.ai.OllamaClient
 import com.jarvis.assistant.util.PersistentMemory
 import com.jarvis.assistant.util.SettingsManager
 import com.jarvis.assistant.voice.TextToSpeechHelper
@@ -258,6 +259,59 @@ class SettingsActivity : AppCompatActivity() {
             })
             addView(linkRow(R.drawable.ic_feedback, "SEND FEEDBACK", "Help improve J.A.R.V.I.S") {
                 startActivity(Intent(this@SettingsActivity, FeedbackActivity::class.java))
+            })
+        })
+
+        root.addView(sectionCard {
+            addView(sectionTitle("Local AI — Ollama"))
+            addView(bodyText("On-device Termux Ollama only. No cloud LLM fallback. Default: Qwen3 1.7B. Changes are used when the assistant service starts."))
+            val endpointInput = hudEditText(settings.getOllamaEndpoint()).apply {
+                hint = "http://127.0.0.1:11434"
+                setSingleLine(true)
+            }
+            val modelInput = hudEditText(settings.getOllamaModel()).apply {
+                hint = "qwen3:1.7b"
+                setSingleLine(true)
+            }
+            val status = bodyText("Local model: ${settings.getOllamaModel()}")
+            addView(bodyText("LOCAL SERVER"))
+            addView(endpointInput)
+            addView(bodyText("MODEL NAME"))
+            addView(modelInput)
+            addView(status)
+            addView(hudButton("SAVE LOCAL AI SETTINGS") {
+                val endpoint = endpointInput.text.toString().trim().trimEnd('/').removeSuffix("/api/chat")
+                val model = modelInput.text.toString().trim()
+                if (endpoint != "http://127.0.0.1:11434" && endpoint != "http://localhost:11434") {
+                    toast("Only local Termux Ollama addresses are allowed.")
+                } else if (!model.matches(Regex("^[A-Za-z0-9._:-]{1,80}$"))) {
+                    toast("Enter a valid local Ollama model name.")
+                } else {
+                    settings.setOllamaEndpoint(endpoint)
+                    settings.setOllamaModel(model)
+                    status.text = "Saved. Restart Jarvis service to apply: $model"
+                    toast("Local AI settings saved.")
+                }
+            })
+            addView(hudButton("TEST LOCAL OLLAMA CONNECTION", filled = true) {
+                val endpoint = endpointInput.text.toString().trim().trimEnd('/').removeSuffix("/api/chat")
+                val model = modelInput.text.toString().trim()
+                if ((endpoint != "http://127.0.0.1:11434" && endpoint != "http://localhost:11434") ||
+                    !model.matches(Regex("^[A-Za-z0-9._:-]{1,80}$"))
+                ) {
+                    toast("Check local server address and model name.")
+                } else {
+                    status.text = "Testing local Ollama…"
+                    scope.launch {
+                        val result = OllamaClient(
+                            endpoint = "$endpoint/api/chat",
+                            model = model
+                        ).chat("Reply with only the word OK.")
+                        status.text = if (result.ok) "Connected — $model replied: ${result.text.take(80)}"
+                            else "Connection failed: ${result.error.orEmpty()}"
+                        toast(if (result.ok) "Local Ollama connected." else "Local Ollama test failed.")
+                    }
+                }
             })
         })
 
