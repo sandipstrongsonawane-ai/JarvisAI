@@ -15,7 +15,7 @@ class MultiActionPlanner(private val deepSeek: DeepSeekClient) {
 Convert the user's request into an ordered phone-action plan.
 Return ONLY JSON: {"steps":[{"action":"open_app","target":"YouTube","message":null}]}
 Rules:
-- Return 2 to 5 steps in exact requested order. For 'YouTube kholkar SRK song lagao', use open_app YouTube, play_media with the exact SRK search phrase and message 'youtube', then read_screen. For a request to search a contact in an already-open app, use screen_act target 'search' with the contact name in message, then read_screen.
+- Return 2 to 5 steps in exact requested order. For 'YouTube kholkar SRK song lagao', use open_app YouTube, play_media with the exact SRK search phrase and message 'youtube', then read_screen. For 'WhatsApp kholo aur Rahul ko search karo', use open_app WhatsApp, screen_act target 'search' with message 'Rahul', then read_screen. For a request to search a contact in an already-open app, use the same screen_act then read_screen.
 - Allowed actions only: open_app, toggle_setting, set_volume, media_control, set_timer,
   set_alarm, web_search, play_media, open_clock, focus_mode, open_url, read_screen,
   screenshot, analyze_screen, open_vision, screen_act, briefing, recall, debrief.
