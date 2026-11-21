@@ -115,7 +115,12 @@ class AssistantForegroundService : Service() {
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
         executor = CommandExecutor(this)
-        ollama = OllamaClient()
+        val localAiSettings = SettingsManager(this)
+        val ollamaEndpoint = localAiSettings.getOllamaEndpoint().trimEnd('/') + "/api/chat"
+        ollama = OllamaClient(
+            endpoint = ollamaEndpoint,
+            model = localAiSettings.getOllamaModel()
+        )
         networkStatus = NetworkStatusManager(this)
         weatherClient = WeatherClient(SettingsManager(this).getOpenWeatherApiKey())
         locationHelper = LocationHelper(this)
