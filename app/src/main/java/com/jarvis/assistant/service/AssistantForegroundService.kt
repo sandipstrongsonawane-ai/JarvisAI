@@ -48,7 +48,7 @@ import com.jarvis.assistant.util.EmotionalIntelligence
  * continuous SpeechRecognizer usage will drain battery fast and Android will kill it.
  *
  * Command routing is offline-first: OfflineBrain handles supported device actions.
- * Natural conversation is local-first (Ollama); already-configured Groq then Gemini
+ * Natural conversation uses DeepSeek online; already-configured Groq then Gemini
  * are optional, time-bounded fallbacks only when local inference is unavailable.
  */
 class AssistantForegroundService : Service() {
@@ -398,7 +398,7 @@ class AssistantForegroundService : Service() {
                 )
             } catch (error: Exception) {
                 android.util.Log.e("JarvisService", "Local attachment chat failed", error)
-                DeepSeekClient.Result(false, error = error.message ?: "Local AI request failed")
+                DeepSeekClient.Result(false, error = error.message ?: "DeepSeek request failed")
             }
             val reply = if (result.ok) result.text else
                 "Jarvis could not process this attachment. ${result.error ?: "Add a DeepSeek API key in Settings and check internet access."}"
@@ -1102,7 +1102,7 @@ class AssistantForegroundService : Service() {
                 DeepSeekClient.Result(false, error = error.message ?: "Local AI request failed")
             }
             if (deepSeekResult.ok) {
-                deepSeekResult.text to false
+                deepSeekResult.text to true
             } else {
                 android.util.Log.w("JarvisService", "DeepSeek unavailable: ${deepSeekResult.error}")
                 // Optional cloud fallback: try fast Groq first, then Gemini. No key means no network call.
@@ -1183,7 +1183,7 @@ class AssistantForegroundService : Service() {
         return if (result != null && result.ok && result.text.isNotBlank()) {
             result.text
         } else {
-            "I found the file, but DeepSeek could not process it. ${result?.error ?: "Check that Ollama is running in Termux."}"
+            "I found the file, but DeepSeek could not process it. ${result?.error ?: "Add a DeepSeek API key in Jarvis Settings and check internet access."}"
         }
     }
 
