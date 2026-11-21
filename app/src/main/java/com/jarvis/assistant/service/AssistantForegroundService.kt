@@ -1078,7 +1078,7 @@ class AssistantForegroundService : Service() {
                     executeAssistantCommand(step)
                 }.execute(plan.steps, paceMs = 900L)
             }
-            val screenText = if (plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
+            val screenText = if (report.ok && plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
                 report.stepResults.lastOrNull()?.takeIf {
                     it.isNotBlank() && !it.startsWith("No screen") && !it.startsWith("Screen appears") && !it.startsWith("Accessibility is off")
                 }
