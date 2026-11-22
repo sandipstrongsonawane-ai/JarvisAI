@@ -225,6 +225,25 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
+    /** Select the first standard video title in the official YouTube app only. */
+    fun playFirstYoutubeVideo(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != "com.google.android.youtube") return false
+        val title = findFirstYoutubeVideoTitle(root) ?: return false
+        return clickNodeOrParent(title, 10)
+    }
+
+    private fun findFirstYoutubeVideoTitle(node: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
+        if (depth > 28) return null
+        val id = node.viewIdResourceName.orEmpty().lowercase()
+        val videoTitle = id.contains("video_title") || (id.contains("video") && id.endsWith(":id/title"))
+        if (videoTitle && node.isVisibleToUser && node.isEnabled) return node
+        for (i in 0 until node.childCount) {
+            val child = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
+            findFirstYoutubeVideoTitle(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
     /**
      * Search the foreground third-party app without guessing a contact or selecting a result.
      * Returns true only when an editable field was filled or a visible Search control was tapped.
@@ -298,10 +317,10 @@ class JarvisAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo, maxDepth: Int = 6): Boolean {
         var current: AccessibilityNodeInfo? = node
         var depth = 0
-        while (current != null && depth < 6) {
+        while (current != null && depth < maxDepth) {
             if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             current = current.parent
             depth++

@@ -1271,6 +1271,13 @@ private fun setAlarm(target: String?): String {
         try { com.jarvis.assistant.ui.HudController.executing() } catch (_: Exception) {}
         val accessibility = JarvisAccessibilityService.instance
         when (cmd.target?.trim()?.lowercase()) {
+            "youtube_first_video" -> {
+                return if (accessibility?.playFirstYoutubeVideo() == true) {
+                    "YouTube ke pehle video par tap kar diya. Playback screen check kar lo."
+                } else {
+                    "YouTube ka pehla video nahi mila. YouTube app ki video list kholo aur Accessibility enabled rakho."
+                }
+            }
             "search" -> {
                 val query = cmd.message?.trim().orEmpty()
                 if (query.isBlank()) return "What should I search for on this screen?"

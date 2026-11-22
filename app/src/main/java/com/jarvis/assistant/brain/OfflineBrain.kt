@@ -314,6 +314,11 @@ class OfflineBrain(
             return executor.execute(com.jarvis.assistant.model.AssistantCommand("proactive_tip"))
         }
 
+        if (com.jarvis.assistant.util.ScreenActHelper.isFirstYoutubeVideoRequest(text)) {
+            return executor.execute(
+                com.jarvis.assistant.model.AssistantCommand("screen_act", "youtube_first_video", text)
+            )
+        }
         // Siri extras — calendar, rewrite, media, on-screen actions, proactive
         if (containsAny(cmd, "schedule meeting", "create event", "add event", "add meeting",
                 "calendar event", "book a meeting", "set meeting", "meeting schedule",

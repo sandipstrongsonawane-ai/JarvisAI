@@ -21,6 +21,20 @@ class ScreenActHelperTest {
     }
 
     @Test
+    fun recognizesEnglishYoutubeFirstVideoRequest() {
+        assertTrue(ScreenActHelper.isFirstYoutubeVideoRequest("Play the first video on YouTube"))
+    }
+
+    @Test
+    fun recognizesHindiHinglishYoutubeFirstVideoRequest() {
+        assertTrue(ScreenActHelper.isFirstYoutubeVideoRequest("YouTube par screen pe pehla video play karo"))
+    }
+
+    @Test
+    fun doesNotRouteFirstVideoRequestWithoutYoutube() {
+        assertEquals(false, ScreenActHelper.isFirstYoutubeVideoRequest("Play the first video"))
+    }
+    @Test
     fun emptyScreenProducesHelpfulAccessibilityGuidance() {
         val plan = ScreenActHelper.plan(context, "   ")
         assertEquals("empty", plan.summary)

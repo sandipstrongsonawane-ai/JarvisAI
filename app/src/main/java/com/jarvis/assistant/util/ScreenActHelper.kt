@@ -21,6 +21,13 @@ object ScreenActHelper {
         val spoken: String
     )
 
+    fun isFirstYoutubeVideoRequest(rawText: String): Boolean {
+        val text = rawText.lowercase().replace(Regex("\\s+"), " ").trim()
+        val play = listOf("play", "chalao", "chala", "bajao", "start").any { it in text }
+        val first = listOf("first video", "1st video", "top video", "pehla video", "pahla video", "sabse pehla video", "upar wala video", "screen pe pehla").any { it in text }
+        val youtube = "youtube" in text || "you tube" in text
+        return play && first && youtube
+    }
     fun captureText(): String {
         val svc = JarvisAccessibilityService.instance
             ?: return ""
