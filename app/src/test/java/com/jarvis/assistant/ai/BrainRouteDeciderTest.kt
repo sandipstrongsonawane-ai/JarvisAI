@@ -23,6 +23,8 @@ class BrainRouteDeciderTest {
     @Test
     fun explicitWebSearchCommandsStayOfflineFirstForExecution() {
         assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Google search latest Android news"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("AI search latest Gemini model"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("AI se search karo Android 16"))
         assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Search for weather forecast"))
         assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Search the web for Kotlin coroutines"))
         assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Look up Gemini model status"))
