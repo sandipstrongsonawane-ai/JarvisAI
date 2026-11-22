@@ -25,7 +25,7 @@ object AiActionResponseParser {
         val jsonText = when {
             text.startsWith("{") -> text
             text.startsWith("```") -> {
-                val match = Regex("(?is)^\x60\x60\x60(?:json)?\\s*(\\{.*\\})\\s*\x60\x60\x60$").matchEntire(text)
+                val match = Regex("""(?is)^```(?:json)?\s*(\{.*\})\s*```$""").matchEntire(text)
                     ?: return Result.Invalid("Malformed fenced action response")
                 match.groupValues[1]
             }
