@@ -1255,14 +1255,37 @@ class AssistantForegroundService : Service() {
             }
             val prompt = buildString {
                 append(speech)
+                append("\n\nDevice action protocol: Only when the user's request explicitly asks you to perform a phone/device action, return exactly one JSON object with keys action, target, message. Use a supported Jarvis action key; target and message must be strings or null. Do not use Markdown fences. For questions, explanations, research, and ordinary conversation, answer in natural language instead. Never claim an action has completed.")
                 if (memoryContext.isNotBlank()) append("\n\nRelevant memory:\n").append(memoryContext.take(3000))
                 val guidance = EmotionalIntelligence.guidanceFor(speech)
                 if (guidance.isNotBlank()) append("\n\nConversation guidance:\n").append(guidance)
             }
             val aiReply = aiProviderManager.complete(prompt, priorityForReasoning, history)
             if (aiReply.ok && aiReply.text.isNotBlank()) {
-                offlineBrain.recordInteraction()
-                return aiReply.text to true
+                when (val parsed = com.jarvis.assistant.ai.AiActionResponseParser.parse(aiReply.text)) {
+                    is com.jarvis.assistant.ai.AiActionResponseParser.Result.Valid -> {
+                        offlineBrain.recordInteraction()
+                        val command = parsed.command
+                        if (command.action == com.jarvis.assistant.model.ActionType.REPLY.key) {
+                            return command.message.orEmpty() to true
+                        }
+                        val actionResult = try {
+                            executeAssistantCommand(command)
+                        } catch (error: Exception) {
+                            android.util.Log.e("JarvisService", "AI-proposed action failed", error)
+                            "Action failed: ${error.message ?: "unknown error"}. It was not confirmed as complete."
+                        }
+                        return actionResult to false
+                    }
+                    is com.jarvis.assistant.ai.AiActionResponseParser.Result.Invalid -> {
+                        android.util.Log.w("JarvisService", "Rejected AI action response: ${parsed.reason}")
+                        return "AI ne action ko valid format mein nahi diya, isliye koi action execute nahi hua. Dobara clearly bolo." to false
+                    }
+                    com.jarvis.assistant.ai.AiActionResponseParser.Result.NotStructured -> {
+                        offlineBrain.recordInteraction()
+                        return aiReply.text to true
+                    }
+                }
             }
             aiFirstAttemptFailed = true
             android.util.Log.i("JarvisService", "AI-first route unavailable; falling back to OfflineBrain")
