@@ -48,7 +48,7 @@ class JarvisRuntimeInstrumentedTest {
 
     @Test
     fun youtubeSearchPlanPreservesOpenSearchAndScreenReadOrder() {
-        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val planner = MultiActionPlanner(DeepSeekClient({ "" }))
         val result = planner.parsePlan(
             """{"steps":[{"action":"open_app","target":"YouTube","message":null},{"action":"play_media","target":"SRK songs","message":"youtube"},{"action":"read_screen","target":null,"message":null}]}"""
         )
@@ -58,7 +58,7 @@ class JarvisRuntimeInstrumentedTest {
 
     @Test
     fun contactSearchPlanUsesAccessibilityBeforeReadingResults() {
-        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val planner = MultiActionPlanner(DeepSeekClient({ "" }))
         val result = planner.parsePlan(
             """{"steps":[{"action":"open_app","target":"WhatsApp","message":null},{"action":"screen_act","target":"search","message":"Rahul"},{"action":"read_screen","target":null,"message":null}]}"""
         )
@@ -70,21 +70,21 @@ class JarvisRuntimeInstrumentedTest {
 
     @Test
     fun hinglishYoutubeRequestIsRecognizedAsMultiAction() {
-        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val planner = MultiActionPlanner(DeepSeekClient({ "" }))
         assertTrue(planner.looksLikeMultiActionRequest("YouTube kholkar SRK song lagao"))
         assertTrue(planner.looksLikeMultiActionRequest("WhatsApp kholo aur Rahul ko search karo"))
     }
 
     @Test
     fun missingDeepSeekKeyFailsClosedWithoutNetwork() = runBlocking {
-        val result = DeepSeekClient { "" }.chat("Hello Jarvis")
+        val result = DeepSeekClient({ "" }).chat("Hello Jarvis")
         assertFalse(result.ok)
         assertTrue(result.error.orEmpty().contains("API key missing"))
     }
 
     @Test
     fun plannerRejectsUnknownOrUnsafeAction() {
-        val planner = MultiActionPlanner(DeepSeekClient { "" })
+        val planner = MultiActionPlanner(DeepSeekClient({ "" }))
         val result = planner.parsePlan(
             """{"steps":[{"action":"open_app","target":"WhatsApp","message":null},{"action":"tap_anything","target":"send","message":null}]}"""
         )
