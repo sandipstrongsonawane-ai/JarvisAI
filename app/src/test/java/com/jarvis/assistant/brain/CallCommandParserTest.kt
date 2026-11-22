@@ -18,6 +18,8 @@ class CallCommandParserTest {
     @Test
     fun parsesEnglishCallPhrases() {
         assertEquals("Rahul", CallCommandParser.parse("Call Rahul")?.target)
+        assertEquals("Rahul", CallCommandParser.parse("Can you call Rahul")?.target)
+        assertEquals("Rahul", CallCommandParser.parse("Could you please call Rahul")?.target)
         assertEquals("Rahul", CallCommandParser.parse("Please dial Rahul")?.target)
         assertEquals("Rahul", CallCommandParser.parse("Ring Rahul please")?.target)
     }
