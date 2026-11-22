@@ -1,6 +1,8 @@
 package com.jarvis.assistant.voice
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -32,6 +34,13 @@ class TextToSpeechHelper(context: Context) {
     private val cloudTts = ElevenLabsTtsClient(app)
     private val speechScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pending: String? = null
+    private val speechQueue = java.util.ArrayDeque<String>()
+    private val queueHandler = Handler(Looper.getMainLooper())
+    private var queuePlaybackActive = false
+    private var queuedUtteranceInFlight = false
+    private val queueAdvanceRunnable = object : Runnable {
+        override fun run() = advanceQueuedSpeech()
+    }
 
     init {
         // The user explicitly requested a female default; migrate the old male default.
@@ -42,7 +51,7 @@ class TextToSpeechHelper(context: Context) {
                 configureAndroidVoice()
                 pending?.let { queued ->
                     pending = null
-                    speak(queued)
+                    startSpeech(queued)
                 }
                 Log.i(TAG, "Android TTS ready")
             } else {
@@ -66,11 +75,26 @@ class TextToSpeechHelper(context: Context) {
         })
     }
 
+    /** Immediate assistant response: preempts any current speech and clears stale announcements. */
     fun speak(text: String) {
-        val cleaned = text.replace("...", ", ")
-            .replace(" — ", ", ")
-            .replace(" – ", ", ")
-            .trim()
+        clearQueuedSpeech()
+        startSpeech(text)
+    }
+
+    /** Non-interrupting announcement path for incoming calls and proactive alerts. */
+    fun speakQueued(text: String) {
+        val cleaned = cleanText(text)
+        if (cleaned.isEmpty()) return
+        if (speechQueue.size >= MAX_QUEUED_ANNOUNCEMENTS) speechQueue.removeFirst()
+        speechQueue.addLast(cleaned)
+        if (!queuePlaybackActive) {
+            queuePlaybackActive = true
+            advanceQueuedSpeech()
+        }
+    }
+
+    private fun startSpeech(text: String) {
+        val cleaned = cleanText(text)
         if (cleaned.isEmpty()) return
         val generation = speechGeneration.incrementAndGet()
         if (settings.getPreferCloudVoice() && cloudTts.isConfigured) {
@@ -99,6 +123,37 @@ class TextToSpeechHelper(context: Context) {
             cloudRequestActive.set(false)
             speakAndroid(cleaned)
         }
+    }
+
+    private fun cleanText(text: String): String = text.replace("...", ", ")
+        .replace(" — ", ", ")
+        .replace(" – ", ", ")
+        .trim()
+
+    private fun advanceQueuedSpeech() {
+        if (!queuePlaybackActive) return
+        if (isPlaybackActive()) {
+            queueHandler.postDelayed(queueAdvanceRunnable, QUEUE_POLL_INTERVAL_MS)
+            return
+        }
+        queuedUtteranceInFlight = false
+        if (speechQueue.isEmpty()) {
+            queuePlaybackActive = false
+            return
+        }
+        queuedUtteranceInFlight = true
+        startSpeech(speechQueue.removeFirst())
+        queueHandler.postDelayed(queueAdvanceRunnable, QUEUE_POLL_INTERVAL_MS)
+    }
+
+    private fun isPlaybackActive(): Boolean =
+        cloudRequestActive.get() || cloudTts.isPlaying() || androidSpeechActive.get() || pending != null
+
+    private fun clearQueuedSpeech() {
+        queueHandler.removeCallbacks(queueAdvanceRunnable)
+        speechQueue.clear()
+        queuePlaybackActive = false
+        queuedUtteranceInFlight = false
     }
 
     private fun speakAndroid(text: String) {
@@ -212,12 +267,10 @@ class TextToSpeechHelper(context: Context) {
     }
 
     fun isSpeaking(): Boolean =
-        cloudRequestActive.get() ||
-            cloudTts.isPlaying() ||
-            androidSpeechActive.get() ||
-            pending != null
+        isPlaybackActive() || speechQueue.isNotEmpty() || queuedUtteranceInFlight
 
     fun stop() {
+        clearQueuedSpeech()
         speechGeneration.incrementAndGet()
         pending = null
         cloudRequestActive.set(false)
@@ -236,5 +289,7 @@ class TextToSpeechHelper(context: Context) {
 
     companion object {
         private const val TAG = "JarvisTTS"
+        private const val MAX_QUEUED_ANNOUNCEMENTS = 8
+        private const val QUEUE_POLL_INTERVAL_MS = 250L
     }
 }
