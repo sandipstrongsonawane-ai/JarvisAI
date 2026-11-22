@@ -1,13 +1,13 @@
 package com.jarvis.assistant.executor
 
-import com.jarvis.assistant.ai.OllamaClient
+import com.jarvis.assistant.ai.DeepSeekClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MultiActionPlannerTest {
-    private val planner = MultiActionPlanner(OllamaClient())
+    private val planner = MultiActionPlanner(DeepSeekClient({ null }))
 
     @Test
     fun parsesOrderedSafeActions() {
