@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jarvis.assistant.ai.DeepSeekClient
 import com.jarvis.assistant.executor.MultiActionPlanner
 import com.jarvis.assistant.util.SettingsManager
+import com.voicute.wakeword.AudioCapture
 import com.voicute.wakeword.WakeWordEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +42,14 @@ class JarvisRuntimeInstrumentedTest {
         } finally {
             second.close()
         }
+    }
+
+    @Test
+    fun audioCaptureStopIsSafeAndIdempotentBeforeStart() {
+        val capture = AudioCapture()
+        capture.stop()
+        capture.stop()
+        assertFalse(capture.isAlive)
     }
 
     @Test
