@@ -160,6 +160,11 @@ class AssistantForegroundService : Service() {
                     }).toString()
                 }
                 command.action == "reply" && !command.message.isNullOrBlank() -> command.message.orEmpty()
+                command.action != "reply" && command.action != "unknown" -> org.json.JSONObject()
+                    .put("action", command.action)
+                    .put("target", command.target)
+                    .put("message", command.message)
+                    .toString()
                 else -> ""
             }
             com.jarvis.assistant.ai.ProviderReply(
