@@ -12,7 +12,7 @@ object ActionQueueInterruptionParser {
         "never mind", "nevermind", "abort", "stop the sequence", "cancel the sequence"
     )
     private val correctionPrefixes = listOf(
-        "actually ", "correction ", "change that ", "instead ", "no, ", "no ",
+        "actually, ", "actually ", "correction, ", "correction ", "change that ", "instead ", "no, ",
         "nahi, ", "nahi ", "nahin, ", "nahin ", "jarvis "
     )
 
