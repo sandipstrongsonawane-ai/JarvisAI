@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
 
@@ -24,7 +24,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      # Do NOT request obsolete package "tools"
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -41,21 +40,34 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run unit tests, build APK, and Android instrumentation tests
+      - name: Run unit tests and build APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Run Android instrumentation tests (software CPU emulator)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37+ requires this explicit opt-in for TCG when KVM is unavailable.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          script: ./gradlew --no-daemon testDebugUnitTest assembleDebug connectedDebugAndroidTest --stacktrace
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          script: ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace
 
       - name: Locate APK
         id: apk
         run: |
           APK="app/build/outputs/apk/debug/jarvis.apk"
-          if [ ! -f "$APK" ]; then echo "Expected debug APK not found: $APK" >&2; find app/build/outputs/apk -maxdepth 4 -type f -name "*.apk" -print; exit 1; fi
-          echo "path=$APK" >> $GITHUB_OUTPUT
+          if [ ! -f "$APK" ]; then
+            echo "Expected debug APK not found: $APK" >&2
+            find app/build/outputs/apk -maxdepth 4 -type f -name "*.apk" -print
+            exit 1
+          fi
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
           ls -la "$(dirname "$APK")"
 
       - name: Upload APK (artifact)
