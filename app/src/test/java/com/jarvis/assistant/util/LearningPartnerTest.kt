@@ -20,7 +20,7 @@ class LearningPartnerTest {
         context = org.robolectric.RuntimeEnvironment.getApplication()
         context.getSharedPreferences("jarvis_learning_progress", Context.MODE_PRIVATE).edit().clear().commit()
         store = LearningProgressStore(context)
-        parser = LearningPartner(context, com.jarvis.assistant.ai.OllamaClient())
+        parser = LearningPartner(context, com.jarvis.assistant.ai.DeepSeekClient({ null }))
     }
 
     @Test
