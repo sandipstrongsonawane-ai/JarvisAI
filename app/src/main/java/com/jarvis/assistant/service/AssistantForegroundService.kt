@@ -17,6 +17,8 @@ import com.jarvis.assistant.brain.OfflineBrain
 import com.jarvis.assistant.executor.CommandExecutor
 import com.jarvis.assistant.executor.MultiStepExecutor
 import com.jarvis.assistant.executor.MultiActionPlanner
+import com.jarvis.assistant.executor.ActionQueueInterruption
+import com.jarvis.assistant.executor.ActionQueueInterruptionParser
 import com.jarvis.assistant.executor.RiskConfirmGate
 import com.jarvis.assistant.network.PcBridgeServer
 import com.jarvis.assistant.util.FileFinder
@@ -1141,16 +1143,80 @@ class AssistantForegroundService : Service() {
             }
             val cancellation = AtomicBoolean(false)
             activeActionQueueCancellation = cancellation
+            val monitorLock = Any()
+            var queueFinished = false
+            var interruption: ActionQueueInterruption? = null
+            var consecutiveMonitorErrors = 0
+
+            // Keep a one-shot recognizer armed while the queue runs. Only explicit
+            // stop/cancel or correction cues can interrupt, avoiding random room audio.
+            fun armQueueVoiceMonitor() {
+                val canListen = synchronized(monitorLock) { !queueFinished && interruption == null }
+                if (!canListen || consecutiveMonitorErrors >= 8) return
+                try {
+                    stt.listenOnce(
+                        onResult = { heard ->
+                            val parsed = ActionQueueInterruptionParser.parse(heard)
+                            val accepted = synchronized(monitorLock) {
+                                if (queueFinished || interruption != null || parsed == null) false
+                                else {
+                                    interruption = parsed
+                                    cancellation.set(true)
+                                    true
+                                }
+                            }
+                            if (accepted) {
+                                android.util.Log.i("JarvisService", "Live action-queue voice interruption accepted")
+                            } else if (parsed == null) {
+                                consecutiveMonitorErrors = 0
+                                mainHandler.postDelayed({ armQueueVoiceMonitor() }, 250L)
+                            }
+                        },
+                        onError = {
+                            consecutiveMonitorErrors++
+                            if (consecutiveMonitorErrors < 8) {
+                                mainHandler.postDelayed({ armQueueVoiceMonitor() }, 500L)
+                            }
+                        }
+                    )
+                } catch (error: Exception) {
+                    consecutiveMonitorErrors++
+                    android.util.Log.w("JarvisService", "Queue voice monitor unavailable: ${error.message}")
+                    if (consecutiveMonitorErrors < 8) {
+                        mainHandler.postDelayed({ armQueueVoiceMonitor() }, 700L)
+                    }
+                }
+            }
+
             val report = try {
+                armQueueVoiceMonitor()
                 withContext(Dispatchers.IO) {
                     MultiStepExecutor(this@AssistantForegroundService) { step ->
                         executeAssistantCommand(step)
                     }.execute(plan.steps, paceMs = 900L, cancellation = cancellation)
                 }
             } finally {
+                synchronized(monitorLock) { queueFinished = true }
+                // Stop the monitor before any corrected command or follow-up session
+                // takes microphone ownership.
+                try { stt.stopContinuous() } catch (_: Exception) {}
+                mainHandler.removeCallbacksAndMessages(null)
                 if (activeActionQueueCancellation === cancellation) {
                     activeActionQueueCancellation = null
                 }
+            }
+            val queueInterruption = synchronized(monitorLock) { interruption }
+            when (queueInterruption) {
+                is ActionQueueInterruption.Cancel -> {
+                    return "Theek hai. Remaining actions cancel kar diye." to false
+                }
+                is ActionQueueInterruption.Correct -> {
+                    val correctedSpeech = queueInterruption.command
+                    listener?.onTranscript(correctedSpeech)
+                    android.util.Log.i("JarvisService", "Replanning after live voice correction")
+                    return processSpeech(correctedSpeech, requireVoiceAuth)
+                }
+                null -> Unit
             }
             val screenText = if (report.ok && plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
                 report.stepResults.lastOrNull()?.takeIf {
