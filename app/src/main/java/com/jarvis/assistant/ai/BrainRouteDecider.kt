@@ -18,6 +18,16 @@ object BrainRouteDecider {
         RegexOption.IGNORE_CASE
     )
 
+    private val directSearchStart = Regex(
+        """^(?:please\s+)?(?:google(?:\s+search)?|search(?:\s+(?:for|the\s+web|online))?|web\s+search|look\s+up)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val directHindiSearch = Regex(
+        """^(?:google\s+par|google\s+pe|internet\s+par|online)\s+.+?(?:\s+search\s+karo|\s+dhundo|\s+dekho)?$""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val reasoningSignals = listOf(
         "explain", "compare", "summarize", "summary", "research", "analysis", "analyze", "analyse",
         "why ", "how does ", "how do ", "what if ", "pros and cons", "difference between",
@@ -40,6 +50,8 @@ object BrainRouteDecider {
         // Explicit commands and multi-action phrases are handled by local executors/planner.
         if (directCommandStart.containsMatchIn(normalized) ||
             directHindiCommandStart.containsMatchIn(normalized) ||
+            directSearchStart.containsMatchIn(normalized) ||
+            directHindiSearch.matches(normalized) ||
             naturalCallAction.matches(normalized)
         ) return Route.OFFLINE_FIRST
 
