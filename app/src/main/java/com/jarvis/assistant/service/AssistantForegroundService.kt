@@ -196,7 +196,7 @@ class AssistantForegroundService : Service() {
         proactive = com.jarvis.assistant.util.ProactiveAlertManager(this) { msg ->
             mainHandler.post {
                 try { try { com.jarvis.assistant.ui.HudController.speaking() } catch (_: Exception) {}
-                    tts.speak(msg) } catch (_: Exception) {}
+                    tts.speakQueued(msg) } catch (_: Exception) {}
             }
         }
         proactive?.start()
