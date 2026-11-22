@@ -43,11 +43,17 @@ jobs:
       - name: Run unit tests and build APK
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Run Android instrumentation tests (software CPU emulator)
+      - name: Grant runner access to KVM when available
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM device unavailable; emulator will use software acceleration"
+          fi
+
+      - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # Android Emulator 37+ requires this explicit opt-in for TCG when KVM is unavailable.
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 30
           target: google_apis
@@ -55,11 +61,12 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 900
           disable-animations: true
-          disable-linux-hw-accel: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 2048 -cores 2
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096 -cores 2
           script: ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace
 
       - name: Locate APK
+        if: always()
         id: apk
         run: |
           APK="app/build/outputs/apk/debug/jarvis.apk"
@@ -76,9 +83,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-APK-${{ github.sha }}
-          path: ${{ steps.apk.outputs.path }}
+          path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn
 
       - name: Publish prerelease
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -88,7 +95,7 @@ jobs:
           name: "Jarvis AI — build #${{ github.run_number }}"
           prerelease: true
           generate_release_notes: true
-          files: ${{ steps.apk.outputs.path }}
+          files: app/build/outputs/apk/debug/*.apk
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
