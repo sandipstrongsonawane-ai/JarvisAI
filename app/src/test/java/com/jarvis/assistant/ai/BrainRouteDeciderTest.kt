@@ -13,6 +13,14 @@ class BrainRouteDeciderTest {
     }
 
     @Test
+    fun naturalHindiAndHinglishCallsStayOfflineFirst() {
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Rahul ko call karo"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("phone lagao Rahul ko"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Rahul se baat karwao"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Can you call Rahul"))
+    }
+
+    @Test
     fun reasoningAndKnowledgeWorkPreferAi() {
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Explain why my phone battery drains quickly"))
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Compare DeepSeek and Gemini"))
