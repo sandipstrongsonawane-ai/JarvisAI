@@ -9,9 +9,9 @@ import com.jarvis.assistant.model.AssistantCommand
 internal object CallCommandParser {
     private val patterns = listOf(
         // "call karo Rahul ko", "phone lagao Rahul ko"
-        Regex("""^(?:please\s+)?(?:call|phone)\s+(?:karo|kro|kar\s+do|lagao|laga\s+do|milao)\s+(.+?)\s+ko$""", RegexOption.IGNORE_CASE),
+        Regex("""^(?:(?:please|zara)\s+)?(?:call|phone)\s+(?:karo|kro|kar\s+do|lagao|laga\s+do|milao)\s+(.+?)\s+ko$""", RegexOption.IGNORE_CASE),
         // "Rahul ko call karo", "Rahul ko phone laga do"
-        Regex("""^(.+?)\s+ko\s+(?:call|phone)(?:\s+(?:karo|kro|kar\s+do|karna|karna\s+hai|lagao|laga\s+do|lagao\s+na|milao|milao\s+na|kar\s+dijiye))?$""", RegexOption.IGNORE_CASE),
+        Regex("""^(.+?)\s+ko\s+(?:call|phone)(?:\s+(?:karo|kro|kar\s+do|karna|karna\s+hai|lagao|laga\s+do|lagao\s+na|milao|milao\s+na|kar\s+dijiye|kar\s+dena))?$""", RegexOption.IGNORE_CASE),
         // "Rahul se baat karwao"
         Regex("""^(.+?)\s+se\s+baat\s+(?:karwao|kar\s+wao|kar\s+do)$""", RegexOption.IGNORE_CASE),
         // "call Rahul", "please dial Rahul", "ring Rahul", "call to Rahul"
@@ -25,6 +25,7 @@ internal object CallCommandParser {
             val match = pattern.matchEntire(input) ?: continue
             val target = match.groupValues[1].trim()
                 .replace(Regex("""\s+ko$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""^(?:mujhe|zara|please)\s+""", RegexOption.IGNORE_CASE), "")
                 .trim()
             val lower = target.lowercase()
             if (target.length !in 2..60) continue
