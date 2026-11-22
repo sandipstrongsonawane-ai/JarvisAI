@@ -1,0 +1,47 @@
+package com.jarvis.assistant.ai
+
+/**
+ * Chooses the first brain without executing anything.
+ * Deterministic device actions stay offline-first; clear reasoning/writing tasks
+ * may use a configured AI provider first and fall back to OfflineBrain on failure.
+ */
+object BrainRouteDecider {
+    enum class Route { OFFLINE_FIRST, AI_FIRST }
+
+    private val directCommandStart = Regex(
+        """^(?:please\s+)?(?:open|launch|start|close|quit|call|dial|send|message|text|play|pause|resume|stop|set|turn\s+on|turn\s+off|switch|enable|disable|increase|decrease|take|capture|screenshot|navigate|directions|lock|unlock|remind\s+me)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val directHindiCommandStart = Regex(
+        """^(?:kholo|khol|chalu\s+karo|band\s+karo|call\s+karo|bhejo|message\s+karo|bajao|lagao|on\s+karo|off\s+karo|dikhao|screenshot\s+lo)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val reasoningSignals = listOf(
+        "explain", "compare", "summarize", "summary", "research", "analyze", "analyse",
+        "why ", "how does ", "how do ", "what if ", "pros and cons", "difference between",
+        "write ", "draft ", "rewrite ", "translate ", "debug ", "review ", "brainstorm",
+        "step by step", "in detail", "samjhao", "samjha do", "kyu ", "kyun ",
+        "kaise kaam", "antar batao", "tulna karo", "vishleshan", "detail mein",
+        "plan banao"
+    )
+
+    fun decide(rawText: String): Route {
+        val normalized = rawText.trim().lowercase()
+            .replace(Regex("^(?:hey\\s+)?jarvis[,: ]+"), "")
+        if (normalized.isBlank()) return Route.OFFLINE_FIRST
+
+        // Explicit commands and multi-action phrases are handled by local executors/planner.
+        if (directCommandStart.containsMatchIn(normalized) ||
+            directHindiCommandStart.containsMatchIn(normalized)
+        ) return Route.OFFLINE_FIRST
+
+        if (reasoningSignals.any { normalized.contains(it) }) return Route.AI_FIRST
+
+        // Long, substantive questions are more likely to need synthesis than a local command.
+        if (normalized.length >= 240 && normalized.contains("?")) return Route.AI_FIRST
+
+        return Route.OFFLINE_FIRST
+    }
+}

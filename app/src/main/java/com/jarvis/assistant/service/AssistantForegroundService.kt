@@ -41,6 +41,7 @@ import kotlin.coroutines.resume
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
 import com.jarvis.assistant.ai.DeepSeekClient
+import com.jarvis.assistant.ai.BrainRouteDecider
 import com.jarvis.assistant.util.ConversationContext
 import com.jarvis.assistant.util.LearningPartner
 import com.jarvis.assistant.util.EmotionalIntelligence
@@ -1130,13 +1131,7 @@ class AssistantForegroundService : Service() {
 
         // Explicit multi-action requests are planned by DeepSeek and fully validated before
         // the first device action. Unsupported/sensitive plans fail closed; no partial plan runs.
-        val settingsForPlanning = SettingsManager(this)
-        val planningProviderPriority = buildList {
-            if (settingsForPlanning.getDeepSeekApiKey().isNotBlank()) add("deepseek")
-            if (settingsForPlanning.getGroqApiKey().isNotBlank()) add("groq")
-            if (settingsForPlanning.getGeminiApiKey().isNotBlank()) add("gemini")
-            if (settingsForPlanning.getCustomAiApiKey().isNotBlank()) add("custom")
-        }
+        val planningProviderPriority = configuredAiProviderPriority()
         val multiActionPlanner = MultiActionPlanner { prompt ->
             aiProviderManager.complete(prompt, planningProviderPriority)
         }
@@ -1246,6 +1241,31 @@ class AssistantForegroundService : Service() {
             return userFacingReport to (screenText != null && SettingsManager(this).getDeepSeekApiKey().isNotBlank())
         }
 
+        // Complex reasoning goes to the configured AI brain first; direct phone/device
+        // commands remain offline-first. If AI is unavailable, continue through OfflineBrain.
+        val priorityForReasoning = configuredAiProviderPriority()
+        if (priorityForReasoning.isNotEmpty() &&
+            BrainRouteDecider.decide(speech) == BrainRouteDecider.Route.AI_FIRST
+        ) {
+            val settings = SettingsManager(this)
+            val memoryContext = PersistentMemory(this).buildMemoryContext(settings.getUserName())
+            val history = conversationContext.getRecentMessages(8).map { message ->
+                (if (message.isUserInput) "user" else "assistant") to message.text
+            }
+            val prompt = buildString {
+                append(speech)
+                if (memoryContext.isNotBlank()) append("\n\nRelevant memory:\n").append(memoryContext.take(3000))
+                val guidance = EmotionalIntelligence.guidanceFor(speech)
+                if (guidance.isNotBlank()) append("\n\nConversation guidance:\n").append(guidance)
+            }
+            val aiReply = aiProviderManager.complete(prompt, priorityForReasoning, history)
+            if (aiReply.ok && aiReply.text.isNotBlank()) {
+                offlineBrain.recordInteraction()
+                return aiReply.text to true
+            }
+            android.util.Log.i("JarvisService", "AI-first route unavailable; falling back to OfflineBrain")
+        }
+
         val offlineReply = try {
             offlineBrain.handle(speech)
         } catch (e: SecurityException) {
@@ -1269,12 +1289,7 @@ class AssistantForegroundService : Service() {
             val history = conversationContext.getRecentMessages(8).map { message ->
                 (if (message.isUserInput) "user" else "assistant") to message.text
             }
-            val providerPriority = buildList {
-                add("deepseek")
-                if (settings.getGroqApiKey().isNotBlank()) add("groq")
-                if (settings.getGeminiApiKey().isNotBlank()) add("gemini")
-                if (settings.getCustomAiApiKey().isNotBlank()) add("custom")
-            }
+            val providerPriority = configuredAiProviderPriority()
             val memoryContext = memory.buildMemoryContext(settings.getUserName())
             val prompt = buildString {
                 append(speech)
@@ -1292,6 +1307,17 @@ class AssistantForegroundService : Service() {
 
         offlineBrain.recordInteraction()
         return result
+    }
+
+    /** Only providers with a saved key are attempted; preserves the configured fallback order. */
+    private fun configuredAiProviderPriority(): List<String> {
+        val settings = SettingsManager(this)
+        return buildList {
+            if (settings.getDeepSeekApiKey().isNotBlank()) add("deepseek")
+            if (settings.getGroqApiKey().isNotBlank()) add("groq")
+            if (settings.getGeminiApiKey().isNotBlank()) add("gemini")
+            if (settings.getCustomAiApiKey().isNotBlank()) add("custom")
+        }
     }
 
     /**

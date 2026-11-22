@@ -1,0 +1,43 @@
+package com.jarvis.assistant.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class BrainRouteDeciderTest {
+    @Test
+    fun directDeviceCommandsStayOfflineFirst() {
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Open YouTube"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Turn on Wi-Fi"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("WhatsApp kholo"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Bhejo message Rahul ko"))
+    }
+
+    @Test
+    fun reasoningAndKnowledgeWorkPreferAi() {
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Explain why my phone battery drains quickly"))
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Compare DeepSeek and Gemini"))
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Is error ka reason samjhao"))
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Translate this paragraph into Marathi"))
+    }
+
+    @Test
+    fun localQuickQuestionsRemainOfflineFirst() {
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("What time is it"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Battery status"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Tell me a joke"))
+    }
+
+    @Test
+    fun wakeWordDoesNotChangeRoute() {
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Hey Jarvis, explain this error"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Jarvis, open Maps"))
+    }
+
+    @Test
+    fun longSubstantiveQuestionPrefersAi() {
+        val question = "I have a long situation and need a detailed analysis of the options. " +
+            "Please consider the trade-offs, likely failure cases, and practical next steps. " +
+            "Which approach is safer for this project?"
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide(question))
+    }
+}
