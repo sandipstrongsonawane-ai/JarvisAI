@@ -248,6 +248,15 @@ public class WakeWordEngine {
         return env.createSession(modelBytes, opts);
     }
 
+    public boolean isStartupGuardActive() {
+        return System.currentTimeMillis() - engineStartTime < STARTUP_SKIP_MS;
+    }
+
+    /** Restart the cold-start false-positive window for each microphone session. */
+    public void resetStartupGuard() {
+        engineStartTime = System.currentTimeMillis();
+    }
+
     public boolean isLoaded() { return loaded; }
     public String getErrorMessage() { return errorMessage; }
 

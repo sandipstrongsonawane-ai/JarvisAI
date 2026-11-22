@@ -41,6 +41,9 @@ class VoicuteWakeWordEngine(context: Context) {
             capture = null
             return false
         }
+        // This engine is reused across command cycles. Re-arm the cold-start
+        // false-positive guard for every fresh microphone PCM stream.
+        activeEngine.resetStartupGuard()
         running = true
 
         inferenceThread = Thread({

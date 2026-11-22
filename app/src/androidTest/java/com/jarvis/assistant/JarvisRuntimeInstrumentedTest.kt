@@ -44,6 +44,19 @@ class JarvisRuntimeInstrumentedTest {
     }
 
     @Test
+    fun voicuteStartupGuardCanBeRearmedForEachMicSession() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = WakeWordEngine(context)
+        try {
+            assertTrue("Voicute model load failed: ${engine.errorMessage}", engine.isLoaded)
+            engine.resetStartupGuard()
+            assertTrue("Cold-start guard was not rearmed", engine.isStartupGuardActive())
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
     fun launcherActivityOpensOnAndroidRuntime() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
