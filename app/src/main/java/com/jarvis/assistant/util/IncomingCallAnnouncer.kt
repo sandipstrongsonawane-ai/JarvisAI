@@ -33,7 +33,7 @@ class IncomingCallAnnouncer(
                 else -> "an unknown number"
             }
             try {
-                ttsProvider()?.speak("Incoming call from $label.")
+                ttsProvider()?.speakQueued("Incoming call from $label.")
             } catch (_: Exception) {}
         }
     }
