@@ -37,6 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
 import com.jarvis.assistant.ai.DeepSeekClient
 import com.jarvis.assistant.util.ConversationContext
 import com.jarvis.assistant.util.LearningPartner
@@ -71,6 +72,7 @@ class AssistantForegroundService : Service() {
     private var voicuteWake: com.voicute.wakeword.VoicuteWakeWordEngine? = null
     private var voiceSessionVerified = false
     @Volatile private var awaitingScreenChoice = false
+    @Volatile private var activeActionQueueCancellation: AtomicBoolean? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var proactive: com.jarvis.assistant.util.ProactiveAlertManager? = null
@@ -515,7 +517,12 @@ class AssistantForegroundService : Service() {
                         val cancel = s.equals("stop", true) || s.equals("cancel", true) ||
                             s.equals("never mind", true) || s.equals("nevermind", true) ||
                             s.equals("bas", true) || s.equals("cancel karo", true)
-                        if (s.isNotBlank() && !cancel) {
+                        if (s.isNotBlank() && cancel) {
+                            val interrupted = interruptActiveActionQueue()
+                            val reply = if (interrupted) "Theek hai. Remaining actions cancel kar diye." else "Theek hai."
+                            listener?.onResponse(reply, false)
+                            tts.speak(reply)
+                        } else if (s.isNotBlank()) {
                             handleUserSpeech(s)
                         } else {
                             try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
@@ -540,6 +547,13 @@ class AssistantForegroundService : Service() {
         }, 2200L) // after reply TTS starts
     }
 
+    private fun interruptActiveActionQueue(): Boolean {
+        val cancellation = activeActionQueueCancellation ?: return false
+        cancellation.set(true)
+        android.util.Log.i("JarvisService", "Active action queue cancellation requested")
+        return true
+    }
+
     fun startListeningCycle(acknowledgeWake: Boolean = false) {
         if (externalMicSessionActive) {
             android.util.Log.i("JarvisService", "Listening cycle blocked: external microphone session active")
@@ -555,6 +569,7 @@ class AssistantForegroundService : Service() {
             listener?.onStateChanged(BrainState.ERROR)
             return
         }
+        interruptActiveActionQueue() // a manual mic takeover interrupts the remaining queued actions
         wakeResumeGeneration++ // invalidate any stale delayed standby re-arm
         val now = System.currentTimeMillis()
         // Allow re-tap after 1.5s (old 8s gate blocked reactor retries)
@@ -681,6 +696,7 @@ class AssistantForegroundService : Service() {
 
 
     private fun handleUserSpeech(speech: String, requireVoiceAuth: Boolean = true) {
+        interruptActiveActionQueue() // a new/corrected request supersedes the active sequence
         listener?.onTranscript(speech)
         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
         listener?.onStateChanged(BrainState.THINKING)
@@ -1123,10 +1139,18 @@ class AssistantForegroundService : Service() {
             if (!plan.ok) {
                 return "I couldn't safely build that action sequence. ${plan.error ?: "Please say the steps more clearly."}" to false
             }
-            val report = withContext(Dispatchers.IO) {
-                MultiStepExecutor(this@AssistantForegroundService) { step ->
-                    executeAssistantCommand(step)
-                }.execute(plan.steps, paceMs = 900L)
+            val cancellation = AtomicBoolean(false)
+            activeActionQueueCancellation = cancellation
+            val report = try {
+                withContext(Dispatchers.IO) {
+                    MultiStepExecutor(this@AssistantForegroundService) { step ->
+                        executeAssistantCommand(step)
+                    }.execute(plan.steps, paceMs = 900L, cancellation = cancellation)
+                }
+            } finally {
+                if (activeActionQueueCancellation === cancellation) {
+                    activeActionQueueCancellation = null
+                }
             }
             val screenText = if (report.ok && plan.steps.lastOrNull()?.action == com.jarvis.assistant.model.ActionType.READ_SCREEN.key) {
                 report.stepResults.lastOrNull()?.takeIf {

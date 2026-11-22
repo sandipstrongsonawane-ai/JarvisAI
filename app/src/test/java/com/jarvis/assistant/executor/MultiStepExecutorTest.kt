@@ -278,4 +278,47 @@ class MultiStepExecutorTest {
         assertNull(parsed)
     }
 
+    @Test
+    fun cancellationStopsRemainingStepsBeforeNextAction() {
+        val cancellation = java.util.concurrent.atomic.AtomicBoolean(false)
+        var calls = 0
+        val report = MultiStepExecutor(ContextWrapper(null)) {
+            calls++
+            cancellation.set(true)
+            "Completed first action"
+        }.execute(
+            listOf(
+                AssistantCommand("open_app", target = "Chrome"),
+                AssistantCommand("open_app", target = "Maps"),
+                AssistantCommand("open_app", target = "YouTube")
+            ),
+            paceMs = 0,
+            cancellation = cancellation
+        )
+        assertFalse(report.ok)
+        assertEquals(1, calls)
+        assertEquals(listOf("Completed first action"), report.stepResults)
+        assertTrue(report.summary.contains("Remaining actions were not run"))
+    }
+
+    @Test
+    fun alreadyCancelledQueueRunsNoActions() {
+        val cancellation = java.util.concurrent.atomic.AtomicBoolean(true)
+        var calls = 0
+        val report = MultiStepExecutor(ContextWrapper(null)) {
+            calls++
+            "Should not execute"
+        }.execute(
+            listOf(
+                AssistantCommand("open_app", target = "Chrome"),
+                AssistantCommand("open_app", target = "Maps")
+            ),
+            paceMs = 0,
+            cancellation = cancellation
+        )
+        assertFalse(report.ok)
+        assertEquals(0, calls)
+        assertTrue(report.stepResults.isEmpty())
+    }
+
 }

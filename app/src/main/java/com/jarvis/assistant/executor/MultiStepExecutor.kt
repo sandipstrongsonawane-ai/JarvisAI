@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 import com.jarvis.assistant.model.ActionType
 import com.jarvis.assistant.model.AssistantCommand
 
@@ -23,7 +24,8 @@ class MultiStepExecutor(
 
     fun execute(
         steps: List<AssistantCommand>,
-        paceMs: Long = 0L
+        paceMs: Long = 0L,
+        cancellation: AtomicBoolean = AtomicBoolean(false)
     ): Report {
         if (steps.isEmpty()) {
             return Report(false, "No steps to execute.", emptyList())
@@ -35,6 +37,9 @@ class MultiStepExecutor(
         val total = steps.size
         for ((index, step) in steps.withIndex()) {
             val n = index + 1
+            if (cancellation.get() || Thread.currentThread().isInterrupted) {
+                return Report(false, "Interrupted by the user at step $n of $total. Remaining actions were not run.", results)
+            }
             val label = step.action.ifBlank { "step" }
             try {
                 // Small pace so UI / accessibility can settle
@@ -49,6 +54,9 @@ class MultiStepExecutor(
                             results
                         )
                     }
+                }
+                if (cancellation.get() || Thread.currentThread().isInterrupted) {
+                    return Report(false, "Interrupted by the user at step $n of $total. Remaining actions were not run.", results)
                 }
                 val out = runOne(step).trim()
                 results += out
