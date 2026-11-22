@@ -147,13 +147,26 @@ class TextToSpeechHelper(context: Context) {
     private fun configureAndroidVoice(text: String = ""): Boolean {
         val tts = androidTts ?: return false
         return try {
-            val locale = ReplyLanguageDetector.detect(text)
-            val languageResult = tts.setLanguage(locale)
+            var locale = ReplyLanguageDetector.detect(text)
+            var languageResult = tts.setLanguage(locale)
+            // Marathi TTS is not installed on every Android image. Prefer Hindi as the
+            // closest supported Indian-language fallback before switching to device English.
+            if ((languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                    languageResult == TextToSpeech.LANG_NOT_SUPPORTED) &&
+                locale.language == "mr"
+            ) {
+                locale = Locale("hi", "IN")
+                languageResult = tts.setLanguage(locale)
+            }
             val voices = tts.voices.orEmpty()
             val femaleVoice = voices
                 .filter { voiceNameSuggestsFeminine(it.name) }
                 .filter { it.locale.language.equals(locale.language, ignoreCase = true) }
-                .maxByOrNull { it.quality }
+                .sortedWith(
+                    compareByDescending<Voice> { it.locale.country.equals(locale.country, ignoreCase = true) }
+                        .thenByDescending { it.quality }
+                )
+                .firstOrNull()
                 ?: voices
                     .filter { voiceNameSuggestsFeminine(it.name) }
                     .filter { it.locale.language.equals("en", ignoreCase = true) }
