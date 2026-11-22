@@ -30,9 +30,9 @@ public class AudioCapture {
     private final short[] ringBuffer;
     private volatile int ringPos;
 
-    private AudioRecord recorder;
-    private NoiseSuppressor noiseSuppressor;
-    private Thread captureThread;
+    private volatile AudioRecord recorder;
+    private volatile NoiseSuppressor noiseSuppressor;
+    private volatile Thread captureThread;
     private volatile boolean running;
     private volatile boolean alive;
     private Listener listener;
@@ -75,7 +75,12 @@ public class AudioCapture {
     public boolean isAlive() { return alive; }
 
     /** Start capture and wait until AudioRecord is actually recording. */
-    public boolean start() {
+    public synchronized boolean start() {
+        Thread previous = captureThread;
+        if (previous != null && previous.isAlive()) {
+            Log.w(TAG, "Start rejected: previous capture thread is still stopping");
+            return false;
+        }
         running = true;
         alive = false;
         ringPos = 0;
@@ -104,47 +109,65 @@ public class AudioCapture {
         if (signal != null) signal.countDown();
     }
 
-    /** Stop capture thread and release resources. */
-    public void stop() {
+    /**
+     * Stop capture and wait for the capture thread to release its own resources.
+     * Calling AudioRecord.stop() here unblocks a pending read; release() remains
+     * owned by the capture thread so it can never race an active read().
+     */
+    public synchronized void stop() {
         running = false;
         alive = false;
         signalStart();
-        if (captureThread != null) {
-            captureThread.interrupt();
-            try { captureThread.join(1000); } catch (InterruptedException ignored) {}
-            captureThread = null;
+
+        AudioRecord activeRecorder = recorder;
+        if (activeRecorder != null) {
+            try { activeRecorder.stop(); } catch (Exception ignored) {}
         }
-        releaseRecorder();
+
+        Thread thread = captureThread;
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
+            try {
+                thread.join(2500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (thread.isAlive()) {
+                Log.e(TAG, "Capture thread did not stop within 2500ms; refusing overlapping restart");
+            }
+        }
     }
 
-    /** Restart: stop old recorder and thread, then start fresh. */
-    public void restart() {
-        releaseRecorder();
-        alive = false;
-        if (captureThread != null && captureThread.isAlive()) {
-            captureThread.interrupt();
-            try { captureThread.join(2000); } catch (InterruptedException ignored) {}
+    /** Stop the previous session completely before opening a fresh microphone. */
+    public synchronized void restart() {
+        stop();
+        Thread previous = captureThread;
+        if (previous != null && previous.isAlive()) {
+            Log.e(TAG, "Restart aborted: previous capture thread is still alive");
+            return;
         }
-        captureThread = new Thread(this::captureLoop, "AudioCapture");
-        captureThread.start();
+        start();
     }
 
-    private void releaseRecorder() {
-        if (noiseSuppressor != null) {
-            try { noiseSuppressor.setEnabled(false); } catch (Exception ignored) {}
-            try { noiseSuppressor.release(); } catch (Exception ignored) {}
-            noiseSuppressor = null;
+    /** Called only by the capture thread after its read loop has exited. */
+    private void releaseRecorder(AudioRecord activeRecorder, NoiseSuppressor activeSuppressor) {
+        if (activeSuppressor != null) {
+            try { activeSuppressor.setEnabled(false); } catch (Exception ignored) {}
+            try { activeSuppressor.release(); } catch (Exception ignored) {}
         }
-        if (recorder != null) {
-            try { recorder.stop(); } catch (Exception ignored) {}
-            try { recorder.release(); } catch (Exception ignored) {}
-            recorder = null;
+        if (activeRecorder != null) {
+            try { activeRecorder.stop(); } catch (Exception ignored) {}
+            try { activeRecorder.release(); } catch (Exception ignored) {}
         }
+        if (noiseSuppressor == activeSuppressor) noiseSuppressor = null;
+        if (recorder == activeRecorder) recorder = null;
     }
 
     // --- Capture loop ---
 
     private void captureLoop() {
+        AudioRecord activeRecorder = null;
+        NoiseSuppressor activeSuppressor = null;
         try {
             alive = false;
             int bufferSize = AudioRecord.getMinBufferSize(
@@ -152,14 +175,15 @@ public class AudioCapture {
                     AudioFormat.ENCODING_PCM_16BIT);
             bufferSize = Math.max(bufferSize, WakeWordEngine.MEL_HOP_SAMPLES * 16);
 
-            recorder = new AudioRecord(
+            activeRecorder = new AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufferSize);
+            recorder = activeRecorder;
 
-            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+            if (activeRecorder.getState() != AudioRecord.STATE_INITIALIZED) {
                 if (listener != null) listener.onMicError("麦克风初始化失败");
                 running = false;
                 signalStart();
@@ -167,12 +191,13 @@ public class AudioCapture {
             }
 
             if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = NoiseSuppressor.create(recorder.getAudioSessionId());
-                if (noiseSuppressor != null) noiseSuppressor.setEnabled(true);
+                activeSuppressor = NoiseSuppressor.create(activeRecorder.getAudioSessionId());
+                noiseSuppressor = activeSuppressor;
+                if (activeSuppressor != null) activeSuppressor.setEnabled(true);
             }
 
-            recorder.startRecording();
-            if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+            activeRecorder.startRecording();
+            if (activeRecorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 throw new IllegalStateException("AudioRecord did not enter RECORDSTATE_RECORDING");
             }
             alive = true;
@@ -182,16 +207,13 @@ public class AudioCapture {
             long lastCaptureLog = 0;
             int zeroReadCount = 0;
 
-            while (running && !Thread.interrupted()) {
-                // Read raw PCM from microphone
-                int read = recorder.read(readChunk, 0, readChunk.length);
-                // Zero reads = mic is being held by another app (e.g. voice assistant)
+            while (running && !Thread.currentThread().isInterrupted()) {
+                int read = activeRecorder.read(readChunk, 0, readChunk.length);
+                if (!running || Thread.currentThread().isInterrupted()) break;
                 if (read <= 0) {
                     zeroReadCount++;
                     if (zeroReadCount > 10) {
-                        if (listener != null) {
-                            listener.onMicError("AudioRecord returned repeated empty reads");
-                        }
+                        if (listener != null) listener.onMicError("AudioRecord returned repeated empty reads");
                         running = false;
                         break;
                     }
@@ -199,19 +221,14 @@ public class AudioCapture {
                 }
                 zeroReadCount = 0;
 
-                // Write captured PCM into the lock-free ring buffer.
-                // The inference thread reads from this buffer at its own pace.
                 for (int i = 0; i < read; i++) {
                     ringBuffer[ringPos] = readChunk[i];
                     ringPos = (ringPos + 1) % ringSize;
                 }
 
-                // Track RMS for silence detection and activity monitoring
                 float rms = rmsOf(readChunk, read);
                 latestRms = rms;
-                if (rms > 200) {
-                    lastAudioActivityMs = System.currentTimeMillis();
-                }
+                if (rms > 200) lastAudioActivityMs = System.currentTimeMillis();
 
                 long now = System.currentTimeMillis();
                 if (now - lastCaptureLog > 5000) {
@@ -220,22 +237,17 @@ public class AudioCapture {
                             + " rms=" + String.format(java.util.Locale.US, "%.1f", rms));
                 }
             }
-
-            recorder.stop();
-            recorder.release();
-            recorder = null;
-            alive = false;
         } catch (Exception e) {
             Log.e(TAG, "Capture thread crashed", e);
-            alive = false;
             running = false;
             signalStart();
             if (listener != null) listener.onMicError("Microphone startup/capture failed: " + e.getMessage());
-            if (recorder != null) {
-                try { recorder.stop(); } catch (Exception ignored) {}
-                try { recorder.release(); } catch (Exception ignored) {}
-                recorder = null;
-            }
+        } finally {
+            alive = false;
+            running = false;
+            releaseRecorder(activeRecorder, activeSuppressor);
+            if (captureThread == Thread.currentThread()) captureThread = null;
+            signalStart();
         }
     }
 
