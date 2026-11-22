@@ -31,4 +31,50 @@ class AiProviderRegistryTest {
         assertNull(registry.get("custom"))
         assertNotNull(registry.all())
     }
+
+    @Test
+    fun providerManagerFallsThroughFailuresAndStopsOnFirstSuccess() = kotlinx.coroutines.runBlocking {
+        val attempted = mutableListOf<String>()
+        val registry = AiProviderRegistry().apply {
+            register(FunctionalAiProvider("first", "First") { _, _ ->
+                attempted += "first"
+                ProviderReply(false, error = "first unavailable")
+            })
+            register(FunctionalAiProvider("second", "Second") { _, _ ->
+                attempted += "second"
+                ProviderReply(true, "answer")
+            })
+            register(FunctionalAiProvider("third", "Third") { _, _ ->
+                attempted += "third"
+                ProviderReply(true, "should not run")
+            })
+        }
+
+        val reply = AiProviderManager(registry).complete("question", listOf("first", "second", "third", "second"))
+
+        assertEquals(true, reply.ok)
+        assertEquals("answer", reply.text)
+        assertEquals(listOf("first", "second"), attempted)
+    }
+
+    @Test
+    fun providerManagerReportsLastFailureWhenAllProvidersFail() = kotlinx.coroutines.runBlocking {
+        val attempted = mutableListOf<String>()
+        val registry = AiProviderRegistry().apply {
+            register(FunctionalAiProvider("first", "First") { _, _ ->
+                attempted += "first"
+                ProviderReply(false, error = "first unavailable")
+            })
+            register(FunctionalAiProvider("second", "Second") { _, _ ->
+                attempted += "second"
+                ProviderReply(false, error = "second unavailable")
+            })
+        }
+
+        val reply = AiProviderManager(registry).complete("question", listOf("first", "second"))
+
+        assertEquals(false, reply.ok)
+        assertEquals("second unavailable", reply.error)
+        assertEquals(listOf("first", "second"), attempted)
+    }
 }

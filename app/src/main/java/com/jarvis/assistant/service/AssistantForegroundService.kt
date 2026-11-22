@@ -1244,6 +1244,7 @@ class AssistantForegroundService : Service() {
         // Complex reasoning goes to the configured AI brain first; direct phone/device
         // commands remain offline-first. If AI is unavailable, continue through OfflineBrain.
         val priorityForReasoning = configuredAiProviderPriority()
+        var aiFirstAttemptFailed = false
         if (priorityForReasoning.isNotEmpty() &&
             BrainRouteDecider.decide(speech) == BrainRouteDecider.Route.AI_FIRST
         ) {
@@ -1263,6 +1264,7 @@ class AssistantForegroundService : Service() {
                 offlineBrain.recordInteraction()
                 return aiReply.text to true
             }
+            aiFirstAttemptFailed = true
             android.util.Log.i("JarvisService", "AI-first route unavailable; falling back to OfflineBrain")
         }
 
@@ -1283,6 +1285,11 @@ class AssistantForegroundService : Service() {
             }
         } else if (offlineReply != null) {
             offlineReply to false
+        } else if (aiFirstAttemptFailed) {
+            // The reasoning route already exhausted every configured provider. Do not
+            // repeat the same network calls after OfflineBrain reports it cannot answer.
+            android.util.Log.w("JarvisService", "AI providers already exhausted on AI-first route")
+            "Offline Brain is is request ko handle nahi kar paya, aur configured AI providers unavailable hain. Internet/provider settings check karo." to false
         } else {
             val settings = SettingsManager(this)
             val memory = PersistentMemory(this)
