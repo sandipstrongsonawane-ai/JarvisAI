@@ -39,7 +39,7 @@ class OnDeviceNlu(@Suppress("unused") private val context: Context) {
             if (q.isNotBlank()) return AssistantCommand("play_media", q, app)
         }
 
-        val openRequest = Regex("(?i)^(can you|could you|please)\\s+open(?:\\s+(.*))?$")
+        val openRequest = Regex("(?i)^(?:(can you|could you|would you)\\s+)?(?:please\\s+)?(?:open|launch|start)(?:\\s+(.*))?$")
             .matchEntire(t)
         if (openRequest != null) {
             val name = openRequest.groupValues.getOrNull(2).orEmpty().trim()
