@@ -1250,9 +1250,12 @@ class OfflineBrain(
             AssistantCommand("reply", null, "Armor archive was removed, sir.")
 
         // Phase 5 — Web search
-        containsAny(cmd, "search for", "search the web", "web search", "search online", "google search") ||
-            cmd.startsWith("search for ") || cmd.startsWith("google ") || cmd.startsWith("search ") -> {
+        containsAny(cmd, "search for", "search the web", "web search", "search online", "google search", "ai search", "ai se search karo") ||
+            cmd.startsWith("search for ") || cmd.startsWith("google ") || cmd.startsWith("search ") ||
+            cmd.startsWith("ai search ") || cmd.startsWith("ai se ") -> {
             val q = when {
+                "ai se search karo" in cmd -> original.substringAfter("AI se search karo").trim()
+                "ai search" in cmd -> original.substringAfter("AI search").trim()
                 "search for" in cmd -> original.substringAfter("search for").trim()
                 "google search" in cmd -> original.substringAfter("google search").trim()
                 "web search" in cmd -> original.substringAfter("web search").trim()
