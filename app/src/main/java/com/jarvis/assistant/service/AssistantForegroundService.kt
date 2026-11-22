@@ -1289,7 +1289,7 @@ class AssistantForegroundService : Service() {
             // The reasoning route already exhausted every configured provider. Do not
             // repeat the same network calls after OfflineBrain reports it cannot answer.
             android.util.Log.w("JarvisService", "AI providers already exhausted on AI-first route")
-            "Offline Brain is is request ko handle nahi kar paya, aur configured AI providers unavailable hain. Internet/provider settings check karo." to false
+            "Offline Brain is request ko handle nahi kar paya, aur configured AI providers unavailable hain. Internet/provider settings check karo." to false
         } else {
             val settings = SettingsManager(this)
             val memory = PersistentMemory(this)
