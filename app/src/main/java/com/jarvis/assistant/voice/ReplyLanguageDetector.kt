@@ -19,7 +19,7 @@ internal object ReplyLanguageDetector {
         "kaise", "kaisa", "mera", "meri", "mere", "tum", "tumhe", "aap",
         "karna", "karunga", "karo", "batao", "raha", "rahi", "abhi",
         "yahan", "wahan", "hua", "kitna", "kab", "kahan", "theek", "accha", "acha",
-        "nahi", "nahin", "chahiye", "tha", "thi", "the", "karna", "karein",
+        "nahi", "nahin", "chahiye", "tha", "thi", "karna", "karein",
         "bolo", "boliye", "samjhao", "samjha", "bataiye", "iska", "uska"
     )
 
