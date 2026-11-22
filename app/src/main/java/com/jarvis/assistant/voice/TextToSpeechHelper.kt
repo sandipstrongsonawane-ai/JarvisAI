@@ -167,10 +167,14 @@ class TextToSpeechHelper(context: Context) {
                         .thenByDescending { it.quality }
                 )
                 .firstOrNull()
-                ?: voices
-                    .filter { voiceNameSuggestsFeminine(it.name) }
-                    .filter { it.locale.language.equals("en", ignoreCase = true) }
-                    .maxByOrNull { it.quality }
+                ?: if (locale.language == "en") {
+                    voices
+                        .filter { voiceNameSuggestsFeminine(it.name) }
+                        .filter { it.locale.language.equals("en", ignoreCase = true) }
+                        .maxByOrNull { it.quality }
+                } else {
+                    null // Keep the selected Hindi/Marathi system voice rather than mispronounce it in English.
+                }
 
             if (femaleVoice != null) {
                 tts.voice = femaleVoice
