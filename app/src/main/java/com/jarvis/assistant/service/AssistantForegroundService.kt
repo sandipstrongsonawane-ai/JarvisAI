@@ -1153,7 +1153,7 @@ class AssistantForegroundService : Service() {
             var queueFinished = false
             var interruption: ActionQueueInterruption? = null
             var consecutiveMonitorErrors = 0
-            lateinit var queueMonitorRearm: Runnable
+            var queueMonitorRearm: Runnable? = null
 
             // Keep a one-shot recognizer armed while the queue runs. Only explicit
             // stop/cancel or correction cues can interrupt, avoiding random room audio.
@@ -1176,13 +1176,13 @@ class AssistantForegroundService : Service() {
                                 android.util.Log.i("JarvisService", "Live action-queue voice interruption accepted")
                             } else if (parsed == null) {
                                 consecutiveMonitorErrors = 0
-                                mainHandler.postDelayed(queueMonitorRearm, 250L)
+                                queueMonitorRearm?.let { mainHandler.postDelayed(it, 250L) }
                             }
                         },
                         onError = {
                             consecutiveMonitorErrors++
                             if (consecutiveMonitorErrors < 8) {
-                                mainHandler.postDelayed(queueMonitorRearm, 500L)
+                                queueMonitorRearm?.let { mainHandler.postDelayed(it, 500L) }
                             }
                         }
                     )
@@ -1190,7 +1190,7 @@ class AssistantForegroundService : Service() {
                     consecutiveMonitorErrors++
                     android.util.Log.w("JarvisService", "Queue voice monitor unavailable: ${error.message}")
                     if (consecutiveMonitorErrors < 8) {
-                        mainHandler.postDelayed(queueMonitorRearm, 700L)
+                        queueMonitorRearm?.let { mainHandler.postDelayed(it, 700L) }
                     }
                 }
             }
@@ -1208,7 +1208,7 @@ class AssistantForegroundService : Service() {
                 // Stop the monitor before any corrected command or follow-up session
                 // takes microphone ownership.
                 try { stt.stopContinuous() } catch (_: Exception) {}
-                mainHandler.removeCallbacks(queueMonitorRearm)
+                queueMonitorRearm?.let { mainHandler.removeCallbacks(it) }
                 if (activeActionQueueCancellation === cancellation) {
                     activeActionQueueCancellation = null
                 }
