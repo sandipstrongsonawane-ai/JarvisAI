@@ -34,7 +34,7 @@ class AiActionResponseParserTest {
 
     @Test
     fun rejectsMalformedAndMultiStepEnvelopes() {
-        assertTrue(AiActionResponseParser.parse("""{"action":"open_app"""") is AiActionResponseParser.Result.Invalid)
+        assertTrue(AiActionResponseParser.parse("{\"action\":\"open_app\"") is AiActionResponseParser.Result.Invalid)
         assertTrue(AiActionResponseParser.parse("""{"action":"multi_step","steps":[]}""") is AiActionResponseParser.Result.Invalid)
     }
 
