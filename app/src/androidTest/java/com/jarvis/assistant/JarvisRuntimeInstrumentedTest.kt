@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jarvis.assistant.ai.DeepSeekClient
 import com.jarvis.assistant.executor.MultiActionPlanner
 import com.jarvis.assistant.util.SettingsManager
+import com.voicute.wakeword.WakeWordEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,6 +18,30 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class JarvisRuntimeInstrumentedTest {
+
+    @Test
+    fun voicuteHeyJarvisModelLoadsAndCanBeRecreatedAfterClose() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val first = WakeWordEngine(context)
+        try {
+            assertTrue("Voicute model load failed: ${first.errorMessage}", first.isLoaded)
+            assertEquals(1, first.modelCount)
+            assertEquals("Hey Jarvis", first.wakeWordDisplay)
+            assertTrue(first.audioSamplesNeeded > 0)
+        } finally {
+            first.close()
+        }
+
+        // A service can be recreated while the Android process remains alive.
+        // Closing one engine must not shut down ONNX Runtime's shared environment.
+        val second = WakeWordEngine(context)
+        try {
+            assertTrue("Voicute reload failed: ${second.errorMessage}", second.isLoaded)
+            assertEquals("Hey Jarvis", second.wakeWordDisplay)
+        } finally {
+            second.close()
+        }
+    }
 
     @Test
     fun launcherActivityOpensOnAndroidRuntime() {

@@ -425,7 +425,9 @@ public class WakeWordEngine {
             for (ModelSlot m : models) {
                 if (m.session != null) m.session.close();
             }
-            if (env != null) env.close();
+            // OrtEnvironment.getEnvironment() is a process-wide singleton shared by
+            // all wake-engine instances. Close only this instance's sessions; closing
+            // the environment here breaks later service/listener restarts in the same process.
         } catch (OrtException e) {
             Log.e(TAG, "Error closing sessions", e);
         }
