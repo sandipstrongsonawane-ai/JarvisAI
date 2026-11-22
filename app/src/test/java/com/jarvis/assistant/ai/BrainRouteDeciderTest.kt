@@ -21,6 +21,15 @@ class BrainRouteDeciderTest {
     }
 
     @Test
+    fun explicitWebSearchCommandsStayOfflineFirstForExecution() {
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Google search latest Android news"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Search for weather forecast"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Search the web for Kotlin coroutines"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Look up Gemini model status"))
+        assertEquals(BrainRouteDecider.Route.OFFLINE_FIRST, BrainRouteDecider.decide("Google par Android 16 search karo"))
+    }
+
+    @Test
     fun reasoningAndKnowledgeWorkPreferAi() {
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Explain why my phone battery drains quickly"))
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Compare DeepSeek and Gemini"))
