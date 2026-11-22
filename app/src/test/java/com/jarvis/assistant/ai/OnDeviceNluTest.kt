@@ -17,6 +17,8 @@ class OnDeviceNluTest {
         assertEquals(AssistantCommand("open_app", "YouTube"), nlu.classify("Can you open YouTube"))
         assertEquals(AssistantCommand("open_app", "Camera"), nlu.classify("Please open Camera"))
         assertEquals(AssistantCommand("open_app", "Settings"), nlu.classify("Could you open Settings"))
+        assertEquals(AssistantCommand("open_app", "WhatsApp"), nlu.classify("Can you please open WhatsApp"))
+        assertEquals(AssistantCommand("open_app", "YouTube"), nlu.classify("Would you launch YouTube"))
     }
 
     @Test
