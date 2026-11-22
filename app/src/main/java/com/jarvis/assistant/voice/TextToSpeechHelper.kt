@@ -159,48 +159,39 @@ class TextToSpeechHelper(context: Context) {
                 languageResult = tts.setLanguage(locale)
             }
             val voices = tts.voices.orEmpty()
-            val femaleVoice = voices
-                .filter { voiceNameSuggestsFeminine(it.name) }
+            val femaleVoices = voices.filter { voiceNameSuggestsFeminine(it.name) }
+            val femaleVoice = femaleVoices
                 .filter { it.locale.language.equals(locale.language, ignoreCase = true) }
                 .sortedWith(
                     compareByDescending<Voice> { it.locale.country.equals(locale.country, ignoreCase = true) }
                         .thenByDescending { it.quality }
                 )
                 .firstOrNull()
-                ?: if (locale.language == "en") {
-                    voices
-                        .filter { voiceNameSuggestsFeminine(it.name) }
-                        .filter { it.locale.language.equals("en", ignoreCase = true) }
-                        .maxByOrNull { it.quality }
-                } else {
-                    null // Keep the selected Hindi/Marathi system voice rather than mispronounce it in English.
-                }
+                // Keep one consistent feminine speaker when this device lacks a Hindi/Marathi
+                // voice: prefer an Indian English voice, then the best installed female voice.
+                ?: femaleVoices
+                    .sortedWith(
+                        compareByDescending<Voice> {
+                            it.locale.language.equals("en", ignoreCase = true) &&
+                                it.locale.country.equals("IN", ignoreCase = true)
+                        }.thenByDescending { it.quality }
+                    )
+                    .firstOrNull()
 
-            if (femaleVoice != null) {
-                tts.voice = femaleVoice
-                tts.setLanguage(femaleVoice.locale)
-                Log.i(TAG, "Selected female TTS voice=${femaleVoice.name} locale=${femaleVoice.locale}")
-            } else {
-                // Female-first is a preference, not a reason to leave the assistant silent.
-                // Keep Android's installed default voice and select a supported language.
-                Log.w(TAG, "No female Android voice installed for locale=$locale; using system default voice")
-                if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                    languageResult == TextToSpeech.LANG_NOT_SUPPORTED
-                ) {
-                    val deviceLanguage = tts.setLanguage(Locale.getDefault())
-                    if (deviceLanguage == TextToSpeech.LANG_MISSING_DATA ||
-                        deviceLanguage == TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        val englishLanguage = tts.setLanguage(Locale.US)
-                        if (englishLanguage == TextToSpeech.LANG_MISSING_DATA ||
-                            englishLanguage == TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            Log.e(TAG, "Android TTS has no supported language installed")
-                            return false
-                        }
-                    }
-                }
+            if (femaleVoice == null) {
+                Log.e(TAG, "No identifiable female Android voice is installed; refusing male/system-default fallback")
+                return false
             }
+
+            tts.voice = femaleVoice
+            val selectedLanguage = tts.setLanguage(femaleVoice.locale)
+            if (selectedLanguage == TextToSpeech.LANG_MISSING_DATA ||
+                selectedLanguage == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                Log.e(TAG, "Selected female voice locale is unavailable: ${femaleVoice.locale}")
+                return false
+            }
+            Log.i(TAG, "Selected female TTS voice=${femaleVoice.name} locale=${femaleVoice.locale}")
             tts.setSpeechRate(settings.getVoiceSpeed().coerceIn(0.7f, 1.4f))
             tts.setPitch(settings.getVoicePitch().coerceIn(0.8f, 1.2f))
             true
