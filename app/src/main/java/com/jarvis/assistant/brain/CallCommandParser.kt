@@ -15,7 +15,7 @@ internal object CallCommandParser {
         // "Rahul se baat karwao"
         Regex("""^(.+?)\s+se\s+baat\s+(?:karwao|kar\s+wao|kar\s+do)$""", RegexOption.IGNORE_CASE),
         // "call Rahul", "please dial Rahul", "ring Rahul", "call to Rahul"
-        Regex("""^(?:please\s+)?(?:call|dial|ring|phone)\s+(?:to\s+)?(.+?)(?:\s+please)?$""", RegexOption.IGNORE_CASE)
+        Regex("""^(?:please\s+)?(?:call|dial|ring)\s+(?:to\s+)?(.+?)(?:\s+please)?$""", RegexOption.IGNORE_CASE)
     )
 
     fun parse(rawText: String): AssistantCommand? {
