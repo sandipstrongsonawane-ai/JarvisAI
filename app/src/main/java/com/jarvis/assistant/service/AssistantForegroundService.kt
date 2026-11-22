@@ -75,6 +75,7 @@ class AssistantForegroundService : Service() {
     private var voiceSessionVerified = false
     @Volatile private var awaitingScreenChoice = false
     @Volatile private var activeActionQueueCancellation: AtomicBoolean? = null
+    @Volatile private var activeActionQueueCompletion: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var proactive: com.jarvis.assistant.util.ProactiveAlertManager? = null
@@ -704,6 +705,9 @@ class AssistantForegroundService : Service() {
         listener?.onStateChanged(BrainState.THINKING)
 
         scope.launch {
+            // A replacement command waits for the currently executing device action
+            // to return; cancellation prevents the next queued step from starting.
+            activeActionQueueCompletion?.await()
             val (resultText, fromCloud) = processSpeech(speech, requireVoiceAuth)
             conversationContext.addMessage(speech, isUserInput = true)
             conversationContext.addMessage(resultText, isUserInput = false)
@@ -1142,7 +1146,9 @@ class AssistantForegroundService : Service() {
                 return "I couldn't safely build that action sequence. ${plan.error ?: "Please say the steps more clearly."}" to false
             }
             val cancellation = AtomicBoolean(false)
+            val queueCompletion = kotlinx.coroutines.CompletableDeferred<Unit>()
             activeActionQueueCancellation = cancellation
+            activeActionQueueCompletion = queueCompletion
             val monitorLock = Any()
             var queueFinished = false
             var interruption: ActionQueueInterruption? = null
@@ -1152,14 +1158,14 @@ class AssistantForegroundService : Service() {
             // Keep a one-shot recognizer armed while the queue runs. Only explicit
             // stop/cancel or correction cues can interrupt, avoiding random room audio.
             fun armQueueVoiceMonitor() {
-                val canListen = synchronized(monitorLock) { !queueFinished && interruption == null }
+                val canListen = synchronized(monitorLock) { !queueFinished && interruption == null && !cancellation.get() }
                 if (!canListen || consecutiveMonitorErrors >= 8) return
                 try {
                     stt.listenOnce(
                         onResult = { heard ->
                             val parsed = ActionQueueInterruptionParser.parse(heard)
                             val accepted = synchronized(monitorLock) {
-                                if (queueFinished || interruption != null || parsed == null) false
+                                if (queueFinished || interruption != null || cancellation.get() || parsed == null) false
                                 else {
                                     interruption = parsed
                                     cancellation.set(true)
@@ -1205,6 +1211,10 @@ class AssistantForegroundService : Service() {
                 mainHandler.removeCallbacks(queueMonitorRearm)
                 if (activeActionQueueCancellation === cancellation) {
                     activeActionQueueCancellation = null
+                }
+                queueCompletion.complete(Unit)
+                if (activeActionQueueCompletion === queueCompletion) {
+                    activeActionQueueCompletion = null
                 }
             }
             val queueInterruption = synchronized(monitorLock) { interruption }
