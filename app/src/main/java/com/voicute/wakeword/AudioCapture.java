@@ -114,7 +114,7 @@ public class AudioCapture {
      * Calling AudioRecord.stop() here unblocks a pending read; release() remains
      * owned by the capture thread so it can never race an active read().
      */
-    public synchronized void stop() {
+    public synchronized boolean stop() {
         running = false;
         alive = false;
         signalStart();
@@ -134,13 +134,15 @@ public class AudioCapture {
             }
             if (thread.isAlive()) {
                 Log.e(TAG, "Capture thread did not stop within 2500ms; refusing overlapping restart");
+                return false;
             }
         }
+        return true;
     }
 
     /** Stop the previous session completely before opening a fresh microphone. */
     public synchronized void restart() {
-        stop();
+        if (!stop()) return;
         Thread previous = captureThread;
         if (previous != null && previous.isAlive()) {
             Log.e(TAG, "Restart aborted: previous capture thread is still alive");

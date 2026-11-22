@@ -18,7 +18,10 @@ class VoicuteWakeWordEngine(context: Context) {
 
     @Synchronized
     fun start(onWake: () -> Unit, onError: (() -> Unit)? = null): Boolean {
-        stop()
+        if (!stop()) {
+            Log.w(TAG, "Start rejected: previous Voicute session is still shutting down")
+            return false
+        }
         val activeEngine = engine ?: WakeWordEngine(appContext).also { engine = it }
         if (!activeEngine.isLoaded) {
             Log.e(TAG, "Voicute model load failed: ${activeEngine.errorMessage}")
@@ -38,7 +41,7 @@ class VoicuteWakeWordEngine(context: Context) {
         if (!activeCapture.start()) {
             Log.e(TAG, "Voicute microphone failed to initialize; wake listener not armed")
             activeCapture.stop()
-            capture = null
+            if (!activeCapture.stop()) capture = activeCapture else capture = null
             return false
         }
         // This engine is reused across command cycles. Re-arm the cold-start
@@ -107,25 +110,41 @@ class VoicuteWakeWordEngine(context: Context) {
     fun isRunning(): Boolean = running && capture?.isAlive == true
 
     @Synchronized
-    fun stop() {
+    fun stop(): Boolean {
         running = false
-        try { capture?.stop() } catch (e: Exception) { Log.w(TAG, "capture stop: ${e.message}") }
-        capture = null
+        var captureStopped = true
+        try {
+            captureStopped = capture?.stop() ?: true
+        } catch (e: Exception) {
+            Log.w(TAG, "capture stop: ${e.message}")
+            captureStopped = false
+        }
+
         val thread = inferenceThread
-        inferenceThread = null
         try {
             thread?.interrupt()
-            if (thread != null && thread !== Thread.currentThread()) thread.join(1500L)
+            if (thread != null && thread !== Thread.currentThread()) thread.join(2500L)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+            return false
         }
+
+        val inferenceStopped = thread == null || thread === Thread.currentThread() || !thread.isAlive
+        if (!captureStopped || !inferenceStopped) {
+            Log.e(TAG, "Voicute stop incomplete; retaining session references to prevent overlapping mic/ONNX sessions")
+            return false
+        }
+        capture = null
+        inferenceThread = null
+        return true
     }
 
     @Synchronized
-    fun release() {
-        stop()
+    fun release(): Boolean {
+        if (!stop()) return false
         try { engine?.close() } catch (e: Exception) { Log.w(TAG, "engine close: ${e.message}") }
         engine = null
+        return true
     }
 
     companion object {
