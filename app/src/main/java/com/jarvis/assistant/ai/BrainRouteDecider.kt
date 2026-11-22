@@ -19,7 +19,7 @@ object BrainRouteDecider {
     )
 
     private val reasoningSignals = listOf(
-        "explain", "compare", "summarize", "summary", "research", "analyze", "analyse",
+        "explain", "compare", "summarize", "summary", "research", "analysis", "analyze", "analyse",
         "why ", "how does ", "how do ", "what if ", "pros and cons", "difference between",
         "write ", "draft ", "rewrite ", "translate ", "debug ", "review ", "brainstorm",
         "step by step", "in detail", "samjhao", "samjha do", "kyu ", "kyun ",

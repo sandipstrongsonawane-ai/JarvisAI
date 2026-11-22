@@ -18,6 +18,7 @@ class BrainRouteDeciderTest {
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Compare DeepSeek and Gemini"))
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Is error ka reason samjhao"))
         assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Translate this paragraph into Marathi"))
+        assertEquals(BrainRouteDecider.Route.AI_FIRST, BrainRouteDecider.decide("Give me an analysis of this implementation"))
     }
 
     @Test
