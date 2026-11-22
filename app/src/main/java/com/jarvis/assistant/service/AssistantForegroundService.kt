@@ -60,6 +60,7 @@ class AssistantForegroundService : Service() {
     private lateinit var deepSeekClient: DeepSeekClient
     private lateinit var groqClient: com.jarvis.assistant.ai.JarvisLlmClient
     private lateinit var geminiClient: com.jarvis.assistant.ai.GeminiClient
+    private lateinit var aiProviderManager: com.jarvis.assistant.ai.AiProviderManager
     private val conversationContext = ConversationContext()
     private lateinit var offlineBrain: OfflineBrain
     private lateinit var networkStatus: NetworkStatusManager
@@ -130,6 +131,29 @@ class AssistantForegroundService : Service() {
         geminiClient = com.jarvis.assistant.ai.GeminiClient(
             apiKeyProvider = { SettingsManager(this).getGeminiApiKey() }
         )
+        val providerRegistry = com.jarvis.assistant.ai.AiProviderRegistry()
+        providerRegistry.register(com.jarvis.assistant.ai.FunctionalAiProvider("deepseek", "DeepSeek") { prompt, history ->
+            val result = deepSeekClient.chat(prompt, history)
+            com.jarvis.assistant.ai.ProviderReply(result.ok, result.text, result.error)
+        })
+        providerRegistry.register(com.jarvis.assistant.ai.FunctionalAiProvider("groq", "Groq") { prompt, history ->
+            val result = groqClient.chat(prompt, history)
+            com.jarvis.assistant.ai.ProviderReply(result.ok, result.text, result.error)
+        })
+        providerRegistry.register(com.jarvis.assistant.ai.FunctionalAiProvider("gemini", "Gemini") { prompt, _ ->
+            val command = geminiClient.getCommand(prompt)
+            val reply = command?.takeIf { it.action == "reply" }?.message.orEmpty()
+            com.jarvis.assistant.ai.ProviderReply(reply.isNotBlank(), reply, if (reply.isBlank()) "Gemini returned no reply" else null)
+        })
+        providerRegistry.register(com.jarvis.assistant.ai.OpenAiCompatibleProvider(
+            id = "custom",
+            displayName = "Custom AI",
+            apiKey = { SettingsManager(this).getCustomAiApiKey() },
+            baseUrl = { SettingsManager(this).getCustomAiBaseUrl() },
+            model = { SettingsManager(this).getCustomAiModel() }
+        ))
+        aiProviderManager = com.jarvis.assistant.ai.AiProviderManager(providerRegistry)
+
         networkStatus = NetworkStatusManager(this)
         weatherClient = WeatherClient(SettingsManager(this).getOpenWeatherApiKey())
         locationHelper = LocationHelper(this)
@@ -1117,49 +1141,24 @@ class AssistantForegroundService : Service() {
             val history = conversationContext.getRecentMessages(8).map { message ->
                 (if (message.isUserInput) "user" else "assistant") to message.text
             }
-            val deepSeekResult = try {
-                deepSeekClient.chat(
-                    userMessage = speech,
-                    history = history,
-                    memoryContext = memory.buildMemoryContext(settings.getUserName()),
-                    emotionalGuidance = EmotionalIntelligence.guidanceFor(speech)
-                )
-            } catch (error: Exception) {
-                android.util.Log.e("JarvisService", "DeepSeek conversation failed", error)
-                DeepSeekClient.Result(false, error = error.message ?: "DeepSeek request failed")
+            val providerPriority = buildList {
+                add("deepseek")
+                if (settings.getGroqApiKey().isNotBlank()) add("groq")
+                if (settings.getGeminiApiKey().isNotBlank()) add("gemini")
+                if (settings.getCustomAiApiKey().isNotBlank()) add("custom")
             }
-            if (deepSeekResult.ok) {
-                deepSeekResult.text to true
-            } else {
-                android.util.Log.w("JarvisService", "DeepSeek unavailable: ${deepSeekResult.error}")
-                // Optional cloud fallback: try fast Groq first, then Gemini. No key means no network call.
-                val memoryContext = memory.buildMemoryContext(settings.getUserName())
-                val groqResult = if (settings.getGroqApiKey().isNotBlank()) {
-                    try {
-                        groqClient.chat(speech, history, memoryContext)
-                    } catch (error: Exception) {
-                        android.util.Log.w("JarvisService", "Groq fallback failed", error)
-                        com.jarvis.assistant.ai.JarvisLlmClient.Result(false, "", error.message)
-                    }
-                } else null
-                if (groqResult?.ok == true && groqResult.text.isNotBlank()) {
-                    groqResult.text to true
-                } else {
-                    val geminiReply = if (settings.getGeminiApiKey().isNotBlank()) {
-                        try {
-                            val command = geminiClient.getCommand(speech)
-                            command.takeIf { it.action == "reply" }?.message?.takeIf { it.isNotBlank() }
-                        } catch (error: Exception) {
-                            android.util.Log.w("JarvisService", "Gemini fallback failed", error)
-                            null
-                        }
-                    } else null
-                    if (geminiReply != null) {
-                        geminiReply to true
-                    } else {
-                        "Online AI abhi available nahi hai. DeepSeek key ya internet check karo; Groq/Gemini keys hon to fallback bhi try kiya gaya." to false
-                    }
-                }
+            val memoryContext = memory.buildMemoryContext(settings.getUserName())
+            val prompt = buildString {
+                append(speech)
+                if (memoryContext.isNotBlank()) append("\\n\\nRelevant memory:\\n").append(memoryContext.take(3000))
+                val guidance = EmotionalIntelligence.guidanceFor(speech)
+                if (guidance.isNotBlank()) append("\\n\\nConversation guidance:\\n").append(guidance)
+            }
+            val aiReply = aiProviderManager.complete(prompt, providerPriority, history)
+            if (aiReply.ok) aiReply.text to true
+            else {
+                android.util.Log.w("JarvisService", "All configured AI providers unavailable: ${aiReply.error}")
+                "Online AI abhi available nahi hai. Settings mein provider key aur internet check karo." to false
             }
         }
 

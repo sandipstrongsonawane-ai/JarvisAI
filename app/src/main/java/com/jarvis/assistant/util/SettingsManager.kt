@@ -72,6 +72,22 @@ class SettingsManager(context: Context) {
     fun getDeepSeekApiKey(): String = secureApiKeys.get("deepseek") ?: ""
     fun setDeepSeekApiKey(value: String) = secureApiKeys.put("deepseek", value)
 
+    // User-configurable OpenAI-compatible provider. Endpoint must be HTTPS except localhost for development.
+    fun getCustomAiApiKey(): String = secureApiKeys.get("custom_ai") ?: ""
+    fun setCustomAiApiKey(value: String) = secureApiKeys.put("custom_ai", value)
+    fun getCustomAiBaseUrl(): String = prefs.getString("custom_ai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
+    fun setCustomAiBaseUrl(value: String) {
+        val normalized = value.trim().trimEnd('/')
+        if (normalized.startsWith("https://") || normalized.startsWith("http://10.0.2.2") || normalized.startsWith("http://127.0.0.1")) {
+            prefs.edit().putString("custom_ai_base_url", normalized).apply()
+        }
+    }
+    fun getCustomAiModel(): String = prefs.getString("custom_ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
+    fun setCustomAiModel(value: String) {
+        val normalized = value.trim()
+        if (normalized.isNotBlank() && normalized.length <= 120) prefs.edit().putString("custom_ai_model", normalized).apply()
+    }
+
     fun getElevenLabsApiKey(): String = secureApiKeys.get("elevenlabs") ?: ""
     fun setElevenLabsApiKey(value: String) {
         secureApiKeys.put("elevenlabs", value)

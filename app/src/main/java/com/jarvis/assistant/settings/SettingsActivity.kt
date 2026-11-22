@@ -337,6 +337,19 @@ class SettingsActivity : AppCompatActivity() {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setSingleLine(true)
             }
+            val customAiKeyInput = hudEditText(settings.getCustomAiApiKey()).apply {
+                hint = "Custom AI API key"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+            }
+            val customAiEndpointInput = hudEditText(settings.getCustomAiBaseUrl()).apply {
+                hint = "Custom AI endpoint (OpenAI-compatible)"
+                setSingleLine(true)
+            }
+            val customAiModelInput = hudEditText(settings.getCustomAiModel()).apply {
+                hint = "Custom AI model ID"
+                setSingleLine(true)
+            }
             val elevenLabsInput = hudEditText(settings.getElevenLabsApiKey()).apply {
                 hint = "ElevenLabs API key"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -357,6 +370,10 @@ class SettingsActivity : AppCompatActivity() {
             addView(groqInput)
             addView(bodyText("GEMINI"))
             addView(geminiInput)
+            addView(bodyText("CUSTOM OPENAI-COMPATIBLE AI"))
+            addView(customAiKeyInput)
+            addView(customAiEndpointInput)
+            addView(customAiModelInput)
             addView(bodyText("ELEVENLABS — FEMALE VOICE API KEY"))
             addView(elevenLabsInput)
             addView(bodyText("ELEVENLABS VOICE ID"))
@@ -374,11 +391,13 @@ class SettingsActivity : AppCompatActivity() {
                 deepSeekInput.inputType = type
                 groqInput.inputType = type
                 geminiInput.inputType = type
+                customAiKeyInput.inputType = type
                 elevenLabsInput.inputType = type
                 weatherInput.inputType = type
                 deepSeekInput.setSelection(deepSeekInput.text.length)
                 groqInput.setSelection(groqInput.text.length)
                 geminiInput.setSelection(geminiInput.text.length)
+                customAiKeyInput.setSelection(customAiKeyInput.text.length)
                 elevenLabsInput.setSelection(elevenLabsInput.text.length)
                 weatherInput.setSelection(weatherInput.text.length)
             })
@@ -391,6 +410,9 @@ class SettingsActivity : AppCompatActivity() {
                     settings.setDeepSeekApiKey(deepSeekInput.text.toString().trim())
                     settings.setGroqApiKey(groqInput.text.toString().trim())
                     settings.setGeminiApiKey(geminiInput.text.toString().trim())
+                    settings.setCustomAiApiKey(customAiKeyInput.text.toString().trim())
+                    settings.setCustomAiBaseUrl(customAiEndpointInput.text.toString().trim())
+                    settings.setCustomAiModel(customAiModelInput.text.toString().trim())
                     settings.setElevenLabsApiKey(elevenLabsInput.text.toString().trim())
                     settings.setElevenLabsVoiceId(voiceId)
                     settings.setOpenWeatherApiKey(weatherInput.text.toString().trim())
@@ -406,6 +428,7 @@ class SettingsActivity : AppCompatActivity() {
             addView(hudButton("TEST GEMINI CONNECTION") {
                 testCloudKey("Gemini", geminiInput.text.toString().trim())
             })
+            addView(bodyText("Custom provider uses OpenAI Chat Completions format. Use HTTPS endpoints and a model ID supported by your provider."))
         })
 
         root.addView(sectionCard {

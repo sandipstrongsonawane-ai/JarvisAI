@@ -49,13 +49,14 @@ jobs:
           # Android Emulator 37+ requires this explicit opt-in for TCG when KVM is unavailable.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 34
+          api-level: 30
           target: google_apis
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
+          disable-animations: true
           disable-linux-hw-accel: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 2048 -cores 2
           script: ./gradlew --no-daemon connectedDebugAndroidTest --stacktrace
 
       - name: Locate APK
@@ -71,6 +72,7 @@ jobs:
           ls -la "$(dirname "$APK")"
 
       - name: Upload APK (artifact)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-APK-${{ github.sha }}
