@@ -69,4 +69,31 @@ class MultiActionPlannerTest {
         assertFalse(planner.looksLikeMultiActionRequest("Tell me a funny story"))
         assertFalse(planner.looksLikeMultiActionRequest("Open Chrome"))
     }
+    @Test
+    fun usesProviderNeutralPlannerCallbackWithoutDeepSeekDependency() = kotlinx.coroutines.runBlocking {
+        var requestedPrompt = ""
+        val providerNeutralPlanner = MultiActionPlanner { prompt ->
+            requestedPrompt = prompt
+            com.jarvis.assistant.ai.ProviderReply(
+                true,
+                """{"steps":[{"action":"open_app","target":"YouTube"},{"action":"read_screen"}]}"""
+            )
+        }
+        val result = providerNeutralPlanner.plan("YouTube kholo aur screen read karo")
+        assertTrue(result.ok)
+        assertEquals(listOf("open_app", "read_screen"), result.steps.map { it.action })
+        assertTrue(requestedPrompt.contains("YouTube kholo aur screen read karo"))
+    }
+
+    @Test
+    fun providerFailureFailsClosedWithoutProducingPartialActions() = kotlinx.coroutines.runBlocking {
+        val providerNeutralPlanner = MultiActionPlanner { _ ->
+            com.jarvis.assistant.ai.ProviderReply(false, error = "All providers unavailable")
+        }
+        val result = providerNeutralPlanner.plan("Open Chrome and then open Maps")
+        assertFalse(result.ok)
+        assertTrue(result.steps.isEmpty())
+        assertEquals("All providers unavailable", result.error)
+    }
+
 }

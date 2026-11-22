@@ -1,12 +1,19 @@
 package com.jarvis.assistant.executor
 
 import com.jarvis.assistant.ai.DeepSeekClient
+import com.jarvis.assistant.ai.ProviderReply
 import com.jarvis.assistant.model.ActionType
 import com.jarvis.assistant.model.AssistantCommand
 import org.json.JSONObject
 
 /** Validates a complete local-AI action plan before any device action is executed. */
-class MultiActionPlanner(private val deepSeek: DeepSeekClient) {
+class MultiActionPlanner(
+    private val requestPlan: suspend (String) -> ProviderReply
+) {
+    constructor(deepSeek: DeepSeekClient) : this({ prompt ->
+        val result = deepSeek.chat(prompt)
+        ProviderReply(result.ok, result.text, result.error)
+    })
     data class PlanResult(val ok: Boolean, val steps: List<AssistantCommand> = emptyList(), val error: String? = null)
 
     suspend fun plan(speech: String): PlanResult {
@@ -26,8 +33,12 @@ Rules:
 - set_timer/set_alarm target contains the duration/time explicitly requested.
 User request: ${speech.take(MAX_REQUEST_CHARS)}
 """.trimIndent()
-        val response = deepSeek.chat(prompt)
-        if (!response.ok) return PlanResult(false, error = response.error ?: "Local planner unavailable.")
+        val response = try {
+            requestPlan(prompt)
+        } catch (_: Exception) {
+            ProviderReply(false, error = "AI planner request failed.")
+        }
+        if (!response.ok) return PlanResult(false, error = response.error ?: "No configured AI provider could build the plan.")
         return parsePlan(response.text)
     }
 

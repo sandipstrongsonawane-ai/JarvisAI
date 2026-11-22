@@ -142,8 +142,25 @@ class AssistantForegroundService : Service() {
         })
         providerRegistry.register(com.jarvis.assistant.ai.FunctionalAiProvider("gemini", "Gemini") { prompt, _ ->
             val command = geminiClient.getCommand(prompt)
-            val reply = command?.takeIf { it.action == "reply" }?.message.orEmpty()
-            com.jarvis.assistant.ai.ProviderReply(reply.isNotBlank(), reply, if (reply.isBlank()) "Gemini returned no reply" else null)
+            val responseText = when {
+                command.action == "multi_step" && !command.steps.isNullOrEmpty() -> {
+                    org.json.JSONObject().put("steps", org.json.JSONArray().apply {
+                        command.steps.forEach { step ->
+                            put(org.json.JSONObject()
+                                .put("action", step.action)
+                                .put("target", step.target)
+                                .put("message", step.message))
+                        }
+                    }).toString()
+                }
+                command.action == "reply" && !command.message.isNullOrBlank() -> command.message.orEmpty()
+                else -> ""
+            }
+            com.jarvis.assistant.ai.ProviderReply(
+                responseText.isNotBlank(),
+                responseText,
+                if (responseText.isBlank()) "Gemini returned no usable plan or reply" else null
+            )
         })
         providerRegistry.register(com.jarvis.assistant.ai.OpenAiCompatibleProvider(
             id = "custom",
@@ -1091,7 +1108,16 @@ class AssistantForegroundService : Service() {
 
         // Explicit multi-action requests are planned by DeepSeek and fully validated before
         // the first device action. Unsupported/sensitive plans fail closed; no partial plan runs.
-        val multiActionPlanner = MultiActionPlanner(deepSeekClient)
+        val settingsForPlanning = SettingsManager(this)
+        val planningProviderPriority = buildList {
+            if (settingsForPlanning.getDeepSeekApiKey().isNotBlank()) add("deepseek")
+            if (settingsForPlanning.getGroqApiKey().isNotBlank()) add("groq")
+            if (settingsForPlanning.getGeminiApiKey().isNotBlank()) add("gemini")
+            if (settingsForPlanning.getCustomAiApiKey().isNotBlank()) add("custom")
+        }
+        val multiActionPlanner = MultiActionPlanner { prompt ->
+            aiProviderManager.complete(prompt, planningProviderPriority)
+        }
         if (multiActionPlanner.looksLikeMultiActionRequest(speech)) {
             val plan = multiActionPlanner.plan(speech)
             if (!plan.ok) {
@@ -1110,7 +1136,7 @@ class AssistantForegroundService : Service() {
             if (screenText != null) awaitingScreenChoice = true
             val userFacingReport = if (screenText != null) {
                 val prompt = "Read this visible phone screen and help the user choose. If it is YouTube search results, list the distinct song/video titles you can identify and ask one concise question about which exact result to play. If it is a contact search, list matching names and ask which contact is intended. Do not click or send anything. Screen text:\\n" + screenText.take(5000)
-                val answer = deepSeekClient.chat(prompt)
+                val answer = aiProviderManager.complete(prompt, planningProviderPriority)
                 if (answer.ok && answer.text.isNotBlank()) answer.text
                 else "Maine screen par ye results dekhe: ${screenText.take(700)}. Kaunsa result select karna hai?"
             } else report.summary
