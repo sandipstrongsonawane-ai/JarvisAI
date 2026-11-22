@@ -9,7 +9,7 @@ import java.util.Locale;
  *  L1: N consecutive frames above threshold → filters transient noise
  *  L2: peak ≫ background level (3×)        → filters model fluctuation
  *  L3: 1.5s cooldown                        → prevents double-trigger
- *  L4: burst 3×/3s → suppress 5s            → blocks playback loops
+ *  L4: burst 3×/5s → suppress 5s            → blocks playback loops
  *  L5: energy jump ratio                    → blocks video/music
  *       pre:  curRms / minRms[0.5-2.0s ago] > 4.0 → isolated burst (human)
  *       post: minRms[tail 300ms] < preMin * 2.0  → went quiet after
@@ -39,7 +39,7 @@ class DetectionLogic {
     private long lastTrig;
 
     // L4: burst
-    private static final int BURST_WIN = 3000, BURST_N = 3;
+    private static final int BURST_WIN = 5000, BURST_N = 3;
     private static final long BURST_BLOCK = 5000;
     private static final int BH = 8;
     private final long[] bT = new long[BH];

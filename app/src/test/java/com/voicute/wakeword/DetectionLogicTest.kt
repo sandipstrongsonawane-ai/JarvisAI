@@ -51,6 +51,25 @@ class DetectionLogicTest {
         assertEquals("Hey Jarvis", frame(logic, 21_660L))
     }
 
+
+    private fun wake(logic: DetectionLogic, start: Long): String? {
+        frame(logic, start)
+        frame(logic, start + 30L)
+        return frame(logic, start + 60L)
+    }
+
+    @Test
+    fun burstGuardBlocksThirdHighConfidenceWakeWithinFiveSeconds() {
+        val logic = DetectionLogic()
+
+        assertEquals("Hey Jarvis", wake(logic, 10_000L))
+        assertEquals("Hey Jarvis", wake(logic, 11_600L))
+        // Each wake is beyond the 1.5s cooldown, but all three fit in the
+        // 5s burst window. The third must be suppressed by L4.
+        assertNull(wake(logic, 13_200L))
+        assertNull(wake(logic, 13_400L))
+    }
+
     @Test
     fun resetClearsCooldownAndConsecutiveFrameHistory() {
         val logic = DetectionLogic()
