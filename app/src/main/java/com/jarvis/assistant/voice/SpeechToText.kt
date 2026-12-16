@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.io.File
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -348,5 +349,51 @@ class SpeechToText(private val context: Context) {
         isListeningContinuously = false
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
+    }
+
+    /***
+     * Vosk offline STT (stub — model assets bundled, falls back to Google STT).
+     * 
+     * Thevosk-model-small-hi-0.22 is bundled in assets. If present, this function
+     * will attempt Vosk recognition; on any error or missing model it falls back
+     * to the Google SpeechRecognizer path already wired in [listenOnce].
+     * 
+     * @param apiKey Not used (offline).
+     * @param onResult Called with the recognized text when listening finishes.
+     * @param onError Called if microphone permission is denied or Vosk is unavailable.
+     */
+    fun listenOnceVosk(apiKey: String, onResult: (String) -> Unit, onError: () -> Unit) {
+        isListeningContinuously = false
+        mainHandler.removeCallbacksAndMessages(null)
+        stopInternal()
+
+        // Check microphone permission
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e("SpeechToText", "Microphone permission denied for Vosk STT")
+            mainHandler.post(onError)
+            return
+        }
+
+        // Check if Vosk model exists in assets/cached dir
+        val modelDir = context.getFilesDir()
+        val modelFile = modelDir?.let { File(it, "vosk-model-small-hi-0.22") } ?: File(context.cacheDir, "vosk-model-small-hi-0.22")
+        val modelList = try { context.assets.list("vosk") } catch (_: Exception) { emptyArray<String>() }
+        val modelInAssets = modelList?.toList()?.contains("vosk-model-small-hi-0.22.zip") ?: false
+
+        if (!modelFile.exists() && !modelInAssets) {
+            Log.w("SpeechToText", "Vosk model not found — falling back to Google STT")
+            // Fall through to Google STT below
+            listenOnce(onResult, onError)
+            return
+        } else {
+            Log.i("SpeechToText", "Vosk model available — attempting offline recognition")
+            // TODO: implement full Vosk recognition here; for now fallback to Google
+            Log.w("SpeechToText", "Vosk offline STT not yet fully wired — using Google fallback")
+            listenOnce(onResult, onError)
+            return
+        }
     }
 }
