@@ -302,13 +302,18 @@ class AssistantForegroundService : Service() {
      * Siri-style: after answering, keep a short follow-up window so the user can
      * speak the next command without saying "Hey Jarvis" again.
      */
+    /**
+     * Siri-style: after answering, keep a short follow-up window so the user can
+     * speak the next command without saying "Hey Jarvis" again.
+     */
     private fun startFollowUpListen() {
+        // Called after TTS has already finished (speakAwait). Small pause only.
         mainHandler.postDelayed({
             if (listenCycleRunning) return@postDelayed
             val sm = com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService)
             if (!sm.getAutoFollowUpListen()) {
                 val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
-                if (wakeOn) resumeWakeSoon(1200L)
+                if (wakeOn) resumeWakeSoon(800L)
                 return@postDelayed
             }
             releaseAllMics()
@@ -352,7 +357,7 @@ class AssistantForegroundService : Service() {
                 val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                 if (wakeOn) resumeWakeSoon(600L)
             }
-        }, 2200L) // after reply TTS starts
+        }, 350L)
     }
 
     fun startListeningCycle() {
@@ -468,8 +473,10 @@ class AssistantForegroundService : Service() {
         // Runs after beginStt is defined (local function) so it can be referenced.
         scope.launch {
             val ack = situationalWakeAck()
-            try { tts.speak(ack) } catch (_: Exception) {}
-            mainHandler.postDelayed({ beginStt(false) }, 1200L)
+            try { tts.speakAwait(ack) } catch (_: Exception) { try { tts.speak(ack) } catch (_: Exception) {} }
+            // Small pause so mic doesn't catch tail audio/echo.
+            kotlinx.coroutines.delay(350)
+            beginStt(false)
         }
     }
 
@@ -493,7 +500,7 @@ class AssistantForegroundService : Service() {
             } else {
                 resultText
             }
-            tts.speak(speechText)
+            try { tts.speakAwait(speechText) } catch (_: Exception) { try { tts.speak(speechText) } catch (_: Exception) {} }
             listener?.onStateChanged(BrainState.IDLE)
             // Optional follow-up listen (off by default to prevent repeated beep/listen loops).
             mainHandler.postDelayed({
@@ -504,7 +511,7 @@ class AssistantForegroundService : Service() {
                     val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                     if (wakeOn) resumeWakeSoon(1200L)
                 }
-            }, 2500L)
+            }, 600L)
         }
     }
 

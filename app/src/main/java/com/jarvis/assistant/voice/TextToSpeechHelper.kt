@@ -65,7 +65,16 @@ class TextToSpeechHelper(context: Context) {
         else Log.w(TAG, "Piper not ready — using Android TTS fallback")
     }
 
+    /** Fire-and-forget (used for proactive alerts). */
     fun speak(text: String) {
+        scope.launch { speakAwait(text) }
+    }
+
+    /**
+     * Speak and WAIT until playback is done (or best-effort for local TTS).
+     * This prevents the mic from opening while Jarvis is still talking.
+     */
+    suspend fun speakAwait(text: String) {
         val cleaned = text
             .replace("...", ", ")
             .replace(" — ", ", ")
@@ -78,44 +87,55 @@ class TextToSpeechHelper(context: Context) {
 
         // 1. Gemini TTS first (user choice) — uses the same Gemini key/brain.
         if (geminiTts.isConfigured) {
-            scope.launch {
-                val ok = try {
-                    geminiTts.speak(cleaned)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Gemini TTS error: ${e.message}")
-                    false
-                }
+            val ok = try {
+                geminiTts.speak(cleaned)
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini TTS error: ${e.message}")
+                false
+            }
+            if (ok) {
                 bargeIn.stop()
-                if (ok) {
-                    Log.i(TAG, "Spoke via Gemini TTS")
-                } else {
-                    Log.w(TAG, "Gemini TTS failed (${geminiTts.lastError}) — trying fallbacks")
-                    // 2. ElevenLabs only if explicitly enabled.
-                    val elOk = if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
-                        try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
-                    } else false
-                    if (elOk) {
-                        Log.i(TAG, "Spoke via ElevenLabs")
-                    } else {
-                        speakLocal(cleaned)
-                    }
+                Log.i(TAG, "Spoke via Gemini TTS")
+                return
+            }
+            Log.w(TAG, "Gemini TTS failed (${geminiTts.lastError}) — trying fallbacks")
+            // 2. ElevenLabs only if explicitly enabled.
+            if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
+                val elOk = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
+                if (elOk) {
+                    bargeIn.stop()
+                    Log.i(TAG, "Spoke via ElevenLabs")
+                    delayFor(cleaned)
+                    return
                 }
             }
+            speakLocal(cleaned)
+            bargeIn.stop()
+            delayFor(cleaned)
             return
         }
 
         // No Gemini key: ElevenLabs if enabled, else local.
         if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
-            scope.launch {
-                val ok = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
+            val ok = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
+            if (ok) {
                 bargeIn.stop()
-                if (ok) Log.i(TAG, "Spoke via ElevenLabs") else speakLocal(cleaned)
+                Log.i(TAG, "Spoke via ElevenLabs")
+                delayFor(cleaned)
+                return
             }
-            return
         }
 
         // 3. Local engines (Piper → Android TTS)
         speakLocal(cleaned)
+        bargeIn.stop()
+        delayFor(cleaned)
+    }
+
+    /** Rough wait so local/ElevenLabs playback finishes before we open the mic. */
+    private suspend fun delayFor(text: String) {
+        val ms = (text.length * 55L).coerceIn(900L, 7000L)
+        kotlinx.coroutines.delay(ms)
     }
 
     private fun startBargeInWindow() {
@@ -192,6 +212,7 @@ class TextToSpeechHelper(context: Context) {
 
     fun stop() {
         bargeIn.stop()
+        try { geminiTts.stop() } catch (_: Exception) {}
         try { elevenLabs.stop() } catch (_: Exception) {}
         try { piper.stop() } catch (_: Exception) {}
         try { androidTts?.stop() } catch (_: Exception) {}

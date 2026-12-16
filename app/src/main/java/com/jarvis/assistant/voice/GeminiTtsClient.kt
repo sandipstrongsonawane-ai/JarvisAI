@@ -9,6 +9,7 @@ import com.jarvis.assistant.BuildConfig
 import com.jarvis.assistant.util.SettingsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -61,8 +62,8 @@ class GeminiTtsClient(private val context: Context) {
         for (model in MODELS) {
             when (val r = synthesize(model, key, cleaned)) {
                 is Result.Ok -> {
-                    withContext(Dispatchers.Main) { play(r.file) }
-                    return@withContext true
+                    val played = withContext(Dispatchers.Main) { playAwait(r.file) }
+                    return@withContext played
                 }
                 is Result.TryNext -> {
                     lastError = r.reason
@@ -160,32 +161,40 @@ class GeminiTtsClient(private val context: Context) {
         }
     }
 
-    private fun play(file: File) {
+    /**
+     * Play and AWAIT completion so callers don't start the STT mic while TTS is
+     * still speaking (which caused "aage-piche"/overlapping conversation).
+     */
+    private suspend fun playAwait(file: File): Boolean = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         stop()
         try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                setDataSource(file.absolutePath)
-                setOnCompletionListener {
-                    try { it.release() } catch (_: Exception) {}
-                    if (player === it) player = null
-                }
-                setOnErrorListener { mp, _, _ ->
-                    try { mp.release() } catch (_: Exception) {}
-                    if (player === mp) player = null
-                    true
-                }
-                prepare()
-                start()
+            val mp = MediaPlayer()
+            player = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener {
+                try { it.release() } catch (_: Exception) {}
+                if (player === it) player = null
+                if (cont.isActive) cont.resume(true) {}
             }
+            mp.setOnErrorListener { m, _, _ ->
+                try { m.release() } catch (_: Exception) {}
+                if (player === m) player = null
+                if (cont.isActive) cont.resume(false) {}
+                true
+            }
+            cont.invokeOnCancellation { try { mp.stop(); mp.release() } catch (_: Exception) {} }
+            mp.prepare()
+            mp.start()
         } catch (e: Exception) {
             Log.e(TAG, "Gemini TTS play failed: ${e.message}")
             player = null
+            if (cont.isActive) cont.resume(false) {}
         }
     }
 
