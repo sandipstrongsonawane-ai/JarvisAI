@@ -58,6 +58,8 @@ enum class ActionType(val key: String) {
     SCREEN_SAVE_PHONE("screen_save_phone"),
     SCREEN_EMAIL("screen_email"),
     SCREEN_OPEN_LINK("screen_open_link"),
+    DEVICE_STATUS("device_status"),
+    NOTIF_REPLY("notif_reply"),
     PROACTIVE_TIP("proactive_tip"),
     CALENDAR_NEXT("calendar_next"),
     FOCUS_MODE("focus_mode"),

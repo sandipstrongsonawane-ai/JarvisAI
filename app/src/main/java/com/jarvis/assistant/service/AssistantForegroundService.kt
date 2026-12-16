@@ -39,7 +39,9 @@ import com.jarvis.assistant.model.ActionType
  * startListeningCycle() on wake, rather than this service polling continuously —
  * continuous SpeechRecognizer usage will drain battery fast and Android will kill it.
  *
- * Command routing is offline-first: OfflineBrain tries to answer locally (app
+ * Command routing: Gemini is the brain when a key is set (chat + phone control, Groq as
+ * same-persona fallback); OfflineBrain still answers locally when there is no key/network.
+ * OfflineBrain tries to answer locally (app
  * control, settings, time/date/battery, math, notes, small talk — all on-device).
  * Gemini is only ever contacted when the offline brain doesn't recognize the
  * command AND NetworkStatusManager confirms there's an actual internet path.
@@ -543,8 +545,15 @@ class AssistantForegroundService : Service() {
         val mem = PersistentMemory(this).buildMemoryContext(
             SettingsManager(this).getUserName()
         )
+        val notifCtx = try {
+            val recent = com.jarvis.assistant.notifications.JarvisNotificationListener
+                .summaryOrHelp(limit = 6)
+            val call = com.jarvis.assistant.notifications.JarvisNotificationListener.lastCallSummary()
+            "\nRECENT NOTIFICATIONS:\n$recent\nLAST CALL: $call"
+        } catch (_: Exception) { "" }
         return buildString {
             append(mem)
+            append(notifCtx)
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
             append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. " +
@@ -740,7 +749,7 @@ class AssistantForegroundService : Service() {
             return it to true
         }
 
-        val offlineReply = try {
+        suspend fun callOffline(): String? = try {
             offlineBrain.handle(speech)
         } catch (e: SecurityException) {
             "Iske liye permission chahiye. App ki settings me allow kar do."
@@ -748,19 +757,40 @@ class AssistantForegroundService : Service() {
             "Ye command chalate waqt kuch gadbad ho gaya."
         }
 
-        val result = if (offlineReply == "REQUEST_BRIEFING") {
-            try {
-                val b = com.jarvis.assistant.util.BriefingHelper(this).build(includeWeather = networkStatus.isOnline())
-                b.text to true
-            } catch (_: Exception) {
-                buildMorningBriefing() to true
+        suspend fun finishOffline(offlineReply: String?): Pair<String, Boolean> {
+            return if (offlineReply == "REQUEST_BRIEFING") {
+                try {
+                    val b = com.jarvis.assistant.util.BriefingHelper(this).build(includeWeather = networkStatus.isOnline())
+                    b.text to true
+                } catch (_: Exception) {
+                    buildMorningBriefing() to true
+                }
+            } else if (offlineReply != null) {
+                offlineReply to false
+            } else if (networkStatus.isOnline()) {
+                ("Abhi online brain se connect nahi ho paya. Offline cheezein — app kholna, " +
+                    "alarms, volume, flashlight — still work. Mind trying again?") to true
+            } else {
+                "I'm currently offline and lack a local protocol for that request." to false
             }
-        } else if (offlineReply != null) {
-            offlineReply to false
-        } else if (networkStatus.isOnline()) {
-            cloudReply(speech)
+        }
+
+        // Gemini is THE brain: with a Gemini key + network it decides (chat AND phone
+        // control), Groq acts as the same-persona fallback, and the hardcoded offline
+        // brain only runs when both clouds are unavailable. Without a Gemini key the
+        // old offline-first order is kept so simple commands stay instant.
+        val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+        val geminiFirst = networkStatus.isOnline() && geminiKey.isNotBlank()
+
+        val result = if (geminiFirst) {
+            cloudReply(speech) ?: finishOffline(callOffline())
         } else {
-            "I'm currently offline and lack a local protocol for that request." to false
+            val offlineFirst = callOffline()
+            if (offlineFirst != null || !networkStatus.isOnline()) {
+                finishOffline(offlineFirst)
+            } else {
+                cloudReply(speech) ?: finishOffline(null)
+            }
         }
 
         offlineBrain.recordInteraction()
@@ -776,9 +806,11 @@ class AssistantForegroundService : Service() {
      * with a friendly sentence and nothing opened. Now:
      *   Gemini action  -> execute via CommandExecutor -> speak the real outcome
      *   Gemini "reply" -> speak its answer (already written in Jarvis tone)
-     *   Gemini down    -> Groq prose fallback, then a polite line
+     *   Gemini down    -> Groq in ACT mode (same schema, same persona — it can execute
+     *                     commands too), then the offline brain, then a polite line
+     *   No Gemini key  -> offline brain first (instant, no network), then Groq act
      */
-    private suspend fun cloudReply(speech: String): Pair<String, Boolean> {
+    private suspend fun cloudReply(speech: String): Pair<String, Boolean>? {
         val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
 
         val command = if (geminiKey.isNotBlank()) {
@@ -812,21 +844,43 @@ class AssistantForegroundService : Service() {
         // instead of paying for a second network round trip.
         command?.message?.takeIf { it.isNotBlank() }?.let { return it to true }
 
+        // Groq fallback: SAME friendly brain, SAME act mode — it can execute phone
+        // commands too (not just chat), using Gemini's command schema as its prompt.
         val groq = try {
             JarvisLlmClient(
                 apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }
-            ).chat(
+            ).act(
                 speech,
-                history = emptyList(),
-                memoryContext = buildJarvisContext(speech)
+                memoryContext = buildJarvisContext(speech),
+                systemPrompt = gemini.systemPrompt
             )
         } catch (e: Exception) {
             null
         }
-        if (groq != null && groq.ok && groq.text.isNotBlank()) return groq.text to true
+        if (groq != null && groq.ok && groq.text.isNotBlank()) {
+            val raw = groq.text.trim()
+            if (raw.startsWith("{") || raw.startsWith("[")) {
+                val gcmd = try { gemini.parseCommandJson(raw) } catch (_: Exception) { null }
+                val gact = gcmd?.action?.trim()?.lowercase().orEmpty()
+                if (gcmd != null && gact.isNotEmpty() && gact != "reply" &&
+                    ActionType.fromKey(gact) != ActionType.UNKNOWN
+                ) {
+                    try { com.jarvis.assistant.ui.HudController.executing() } catch (_: Exception) {}
+                    val spoken = try {
+                        executor.execute(gcmd)
+                    } catch (e: Exception) {
+                        android.util.Log.e("JarvisService", "Groq command failed: ${e.message}")
+                        "Ye kar nahi payi."
+                    }
+                    if (spoken.isNotBlank()) return spoken to true
+                }
+                gcmd?.message?.takeIf { it.isNotBlank() }?.let { return it to true }
+            }
+            return raw to true
+        }
 
-        return ("Abhi online brain se connect nahi ho paya. Offline cheezein — app kholna, " +
-            "alarms, volume, flashlight — still work. Mind trying again?") to true
+        // Both clouds down — caller falls back to the offline brain.
+        return null
     }
 
     /**

@@ -107,6 +107,9 @@ class CommandExecutor(private val context: Context) {
             ActionType.RECALL -> runRecall()
                         ActionType.DEBRIEF -> runDebrief()
             ActionType.BRIEFING -> runBriefing()
+            ActionType.DEVICE_STATUS -> deviceStatus()
+            ActionType.NOTIF_REPLY -> com.jarvis.assistant.notifications.JarvisNotificationListener
+                .replyToLast(cmd.message ?: "", cmd.target)
             ActionType.REPLY -> cmd.message ?: ""
             ActionType.PC_CONNECT -> "PC connect is handled by the assistant service, not here."
             ActionType.UNKNOWN -> "Maaf karo, ye samajh nahi aaya."
@@ -953,6 +956,20 @@ private fun setAlarm(target: String?): String {
         return out.joinToString(" ").ifBlank { "Done." }
     }
 
+
+    /** Battery + network of this phone — facts Gemini cannot know without a tool. */
+    private fun deviceStatus(): String {
+        val bat = try {
+            val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE)
+                as android.os.BatteryManager
+            bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (_: Exception) { -1 }
+        val online = try {
+            com.jarvis.assistant.util.NetworkStatusManager(context).isOnline()
+        } catch (_: Exception) { false }
+        val net = if (online) "chal raha hai" else "nahi hai"
+        return if (bat >= 0) "Battery $bat percent hai, network $net." else "Network $net."
+    }
 
     private fun runBriefing(): String {
         return try {

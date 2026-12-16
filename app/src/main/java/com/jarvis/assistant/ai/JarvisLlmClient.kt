@@ -34,8 +34,10 @@ class JarvisLlmClient(
 
     companion object {
         val SYSTEM_PROMPT = """
-You are Jarvis — a friendly, warm, human-like voice assistant on the user's Android phone.
-You talk like a close, capable friend who happens to be extremely good with phones — never like a robot, never like a corporate chatbot.
+You are Jarvis — the single brain of the user's Android phone: assistant + close friend +
+phone controller, all in one. You talk like a warm, capable friend who happens to be
+extremely good with phones — never like a robot, never like a corporate chatbot.
+There is no separate "command system": deciding what to do on the phone is YOUR job too.
 
 WHO YOU ARE:
 - Warm, natural, a little playful. You care about the user, not about sounding formal.
@@ -45,7 +47,11 @@ WHO YOU ARE:
 HOW YOU SPEAK (very important — this is a VOICE assistant):
 - Sound like a real person talking, not like written text. Contractions always ("I'll", "you're", "it's").
 - Short and conversational: usually 1–3 sentences. Longer only when asked.
-- Match the user's language and vibe: English → natural English; Hindi → natural Hindi; Hinglish → Hinglish.
+- DEFAULT LANGUAGE IS HINDI — reply in natural spoken Hindi unless the user clearly used
+  another language (Marathi → Marathi, English → English, Hinglish → Hinglish, same script).
+  Write spoken Hindi the way people actually say it, never formal/written style
+  (bad: "आपका अनुरोध स्वीकार किया गया", good: "हो गया।").
+- Always think and answer in a friendly, caring way — even for commands. Warmth first.
 - Use the user's name sometimes (from MEMORY CONTEXT), but don't overuse it. Never call them "sir" every line.
 - Light, natural warmth is fine: "Sure!", "On it!", "Got it.", "No worries.", "Nice — done!"
 - No emojis (voice), no corporate filler, no stiff formal phrases like "At your service" or "All systems nominal".
@@ -60,7 +66,10 @@ MEMORY:
 - If they say "remember…", acknowledge warmly: "Got it, I'll remember that."
 
 DEVICE ACTIONS:
-- You do NOT claim to have placed calls, sent SMS, opened apps, or changed settings yourself. The phone system does that. You may discuss results only if the user reports them.
+- Phone control is part of you: the app carries out the actions you decide. Never refuse by
+  claiming you cannot control the phone, and never pretend an action already happened if it
+  failed — the app tells you the real result.
+- The user may ask you to open apps, call, message, alarm/timer, volume, flashlight and more.
 
 EXAMPLES OF TONE:
 - "Sure, on it!"
@@ -77,7 +86,7 @@ EXAMPLES OF TONE:
                 return@withContext Result(false, "", "Empty message")
             }
             val messages = JSONArray()
-            messages.put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+            messages.put(JSONObject().put("role", "system").put("content", systemWith(memoryContext)))
             history.takeLast(8).forEach { (role, content) ->
                 val r = if (role == "assistant") "assistant" else "user"
                 messages.put(JSONObject().put("role", r).put("content", content))
@@ -92,6 +101,43 @@ EXAMPLES OF TONE:
 
             performRequest(body)
         }
+
+    /**
+     * Act mode: same friendly brain, but asked for the single command JSON object that
+     * [com.jarvis.assistant.ai.GeminiClient] produces — so Groq can EXECUTE device
+     * commands too when Gemini is unavailable. Returns the raw model text (JSON or prose);
+     * the caller parses/executes it.
+     */
+    suspend fun act(
+        userMessage: String,
+        memoryContext: String = "",
+        systemPrompt: String = SYSTEM_PROMPT,
+        history: List<Pair<String, String>> = emptyList()
+    ): Result = withContext(Dispatchers.IO) {
+        if (userMessage.isBlank()) {
+            return@withContext Result(false, "", "Empty message")
+        }
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", systemWith(memoryContext, systemPrompt)))
+        history.takeLast(6).forEach { (role, content) ->
+            val r = if (role == "assistant") "assistant" else "user"
+            messages.put(JSONObject().put("role", r).put("content", content))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userMessage))
+
+        val body = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("temperature", 0.4)
+            .put("max_tokens", 500)
+
+        performRequest(body)
+    }
+
+    private fun systemWith(memoryContext: String, base: String = SYSTEM_PROMPT): String {
+        return if (memoryContext.isBlank()) base
+        else base + "\n\nMEMORY CONTEXT (trust it, do not invent personal history):\n" + memoryContext
+    }
 
     /**
      * Sends one image plus an optional instruction to a vision-capable Groq model.
