@@ -67,10 +67,17 @@ class AssistantForegroundService : Service() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var proactive: com.jarvis.assistant.util.ProactiveAlertManager? = null
     private var lastLearnSuggestMs = 0L
+    @Volatile private var translateMode = false
+    private var translateTarget: String? = null
+    @Volatile private var pendingChargingAskMs = 0L
+    private val alertedLimits = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var powerReceiver: android.content.BroadcastReceiver? = null
     private val proactiveTick = object : Runnable {
         override fun run() {
             proactive?.tick()
             maybeSpeakLearnedSuggestion()
+            checkGeoFences()
+            checkAppLimits()
             mainHandler.postDelayed(this, 5 * 60_000L)
         }
     }
@@ -145,6 +152,15 @@ class AssistantForegroundService : Service() {
         }
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
+        // Charging ritual — plugged in at night? offer DND ("raat ka DND on karoon?").
+        powerReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action == android.content.Intent.ACTION_POWER_CONNECTED) onChargerPlugged()
+            }
+        }
+        try {
+            registerReceiver(powerReceiver, android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED))
+        } catch (_: Exception) {}
         // Announce incoming messages/calls when a notification arrives (voice-first).
         com.jarvis.assistant.notifications.JarvisNotificationListener.onIncomingMessage =
             { appLabel, from, body, _pkg ->
@@ -654,6 +670,225 @@ class AssistantForegroundService : Service() {
         }
     }
 
+    // ------------------------------------------------------------ charging ritual
+
+    /** Charger plugged in -> one warm Hindi question: night DND on? Then open the mic. */
+    private fun onChargerPlugged() {
+        val sm = com.jarvis.assistant.util.SettingsManager(this)
+        if (sm.getAsleep() || !sm.getChargingRitual()) return
+        scope.launch {
+            val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val line = try {
+                gemini.quickSituationalReply(
+                    "The user just plugged in their charger at $time. Ask in natural spoken " +
+                    "Hindi (max 12 words): should night DND mode be turned on? Warm and caring, " +
+                    "like a close friend. No 'sir', no urgency."
+                )
+            } catch (_: Exception) { null } ?: return@launch
+            pendingChargingAskMs = System.currentTimeMillis()
+            try { tts.speak(line) } catch (_: Exception) {}
+            kotlinx.coroutines.delay(1400)
+            try { startListeningCycle() } catch (_: Exception) {}
+        }
+    }
+
+    /** "haan" -> DND on, "nahi" -> leave it. Only within 60s of the charging question. */
+    private fun chargingAnswerIfAsked(speech: String): String? {
+        if (System.currentTimeMillis() - pendingChargingAskMs > 60_000L) return null
+        pendingChargingAskMs = 0L
+        val s = speech.lowercase().trim()
+        val yes = s in setOf("haan", "han", "yes", "ji", "haan karo", "chalu karo", "on karo",
+            "karo", "laga do", "lagado", "dnd on") ||
+            s.contains("dnd") || s.contains("night mode") || s.contains("focus mode")
+        val no = s in setOf("nahi", "na", "no", "nahi karo", "rehne do", "rehan do", "mat karo")
+        return when {
+            yes -> try {
+                com.jarvis.assistant.util.FocusModeHelper(this).enableDnd()
+                "DND on kar diya. Ab chain se so jao — subah utha dungi."
+            } catch (e: Exception) { "DND on nahi ho pa raha." }
+            no -> "Theek hai, rehne do. Good night."
+            else -> null
+        }
+    }
+
+    // ---------------------------------------------------------- translate mode
+
+    /**
+     * Live interpreter — "translate mode on (to English)" puts every utterance
+     * through the brain and speaks only the translation, until "translate mode off".
+     */
+    private suspend fun translateIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        if (listOf("translate mode off", "translation off", "translate band", "translation band")
+                .any { s.contains(it) }) {
+            translateMode = false
+            translateTarget = null
+            return "Translate mode band kar diya."
+        }
+        if (listOf("translate mode on", "translate on", "translation on", "start translating",
+                "translate karo shuru", "translation start").any { s.contains(it) }) {
+            translateMode = true
+            translateTarget = Regex("""(?:to|me)\s+(english|hindi|marathi|tamil|telugu|gujarati|punjabi|bengali|kannada|malayalam)""")
+                .find(s)?.groupValues?.get(1)
+            val t = translateTarget ?: "the other language (Hindi <-> English)"
+            return "Translate mode on — ab jo bolo uska $t me translation bolungi. " +
+                "Band karne ke liye bolo: translate mode off."
+        }
+        if (!translateMode) return null
+        val target = translateTarget
+        val prompt = buildString {
+            append("Translate this spoken line")
+            if (target != null) append(" to $target")
+            else append(" to the other language (Hindi input -> English reply; English input -> Hindi reply)")
+            append(". Reply with ONLY the translation, natural spoken style, nothing else. Line: ")
+            append(speech)
+        }
+        val out = try { gemini.generateText(prompt, 200) } catch (_: Exception) { null }
+        return out?.takeIf { it.isNotBlank() }?.replace("\n", " ") ?: "Translation nahi mil pa rahi."
+    }
+
+    // ------------------------------------------------------------------ diary
+
+    /** "aaj ka diary" -> write+save from the day's real log; "kal ka diary" -> recall. */
+    private suspend fun diaryIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        if (!s.contains("diary") && !s.contains("aaj ka din") && !s.contains("din bhar")) return null
+        val store = com.jarvis.assistant.util.DiaryStore(this)
+        val recall = listOf("kal ka", "pichhla", "last diary", "yaad hai").any { s.contains(it) } ||
+            (s.contains("kya") && s.contains("kiya") && !s.contains("likh"))
+        if (recall) {
+            val key = if (s.contains("kal")) com.jarvis.assistant.util.DiaryStore.dayKey(-1)
+            else com.jarvis.assistant.util.DiaryStore.dayKey(0)
+            return store.get(key) ?: "Us din ka diary nahi mila."
+        }
+        if (!networkStatus.isOnline()) return "Diary likhne ke liye cloud brain chahiye — abhi offline hoon."
+        val history = try { com.jarvis.assistant.util.CommandHistoryStore(this).list().take(12) }
+        catch (_: Exception) { emptyList() }
+        val notifs = try {
+            com.jarvis.assistant.notifications.JarvisNotificationListener.summaryOrHelp(limit = 5)
+        } catch (_: Exception) { "" }
+        val call = try {
+            com.jarvis.assistant.notifications.JarvisNotificationListener.lastCallSummary()
+        } catch (_: Exception) { "" }
+        val material = buildString {
+            append("Today's activity log:\n")
+            history.forEach { append("- ").append(it).append("\n") }
+            append("Notifications: ").append(notifs).append("\nLast call: ").append(call)
+        }
+        val text = try {
+            gemini.generateText(
+                "Write today's diary entry for the user in natural spoken Hindi (Hinglish fine). " +
+                "Warm caring friend tone, 4-6 short lines, mention what the user actually did " +
+                "based on this log. No 'sir', no emoji, no headings. If the log is thin, keep it " +
+                "gentle and short.\n\n" + material,
+                400
+            )
+        } catch (_: Exception) { null }
+        val entry = text?.takeIf { it.isNotBlank() } ?: "Aaj ka diary abhi likh nahi pa rahi."
+        store.save(com.jarvis.assistant.util.DiaryStore.dayKey(0), entry)
+        return entry
+    }
+
+    // ------------------------------------------------- location reminders
+
+    /** Save a place ("ghar ki location yahan save karo") / arm a fence ("ghar pahunch ke reminder ..."). */
+    private suspend fun geoIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        val store = com.jarvis.assistant.util.GeoReminderStore(this)
+        val placeWords = listOf("ghar", "home", "office", "college", "school", "mandir", "gym", "market")
+        val wantSave = (s.contains("location") || s.contains("jagah")) &&
+            listOf("save", "set", "yaad rakh", "add", "karo").any { s.contains(it) }
+        if (wantSave) {
+            val place = placeWords.firstOrNull { s.contains(it) }
+                ?: return "Kis jagah ki location save karun? Bolo: ghar ki location yahan save karo."
+            val loc = locationHelper.getCurrentLocation()
+                ?: return "Location nahi mil pa rahi — GPS on hai na?"
+            store.savePlace(place, loc.lat, loc.lon)
+            return "Theek hai — $place ki location yahan yaad rakh li. Ab wahan pahunch ke reminder bolo."
+        }
+        if (listOf("pahunch ke", "pahunchte", "pahunch kar", "pahuncho", "reach karke",
+                "pahunchne pe").any { s.contains(it) }) {
+            val place = placeWords.firstOrNull { s.contains(it) }
+                ?: return "Kahan pahunch ke reminder chahiye? Pehle jagah bolo (ghar, office...)."
+            if (store.getPlace(place) == null)
+                return "$place ki location save nahi hai. Bolo: $place ki location yahan save karo."
+            val marker = listOf("reminder", "yaad dilana", "yaad dila do", "yaad rakhna")
+                .firstOrNull { s.contains(it) }
+            var msg = marker?.let { s.substringAfter(it) } ?: ""
+            msg = msg.filter { it.isLetterOrDigit() || it.isWhitespace() || it in ".,!? " }.trim()
+            if (msg.isBlank()) msg = "$place pahunch gaye — bolo kya karna hai"
+            store.addFence(place, msg)
+            return "Theek hai — $place pahunch ke yaad dilaungi: $msg."
+        }
+        return null
+    }
+
+    /** Fires pending geofence reminders when the user actually arrives (checked on tick). */
+    private fun checkGeoFences() {
+        val store = com.jarvis.assistant.util.GeoReminderStore(this)
+        if (store.fenceCount() == 0) return
+        scope.launch {
+            val loc = try { locationHelper.getCurrentLocation() } catch (_: Exception) { null }
+                ?: return@launch
+            val place = store.nearestPlace(loc.lat, loc.lon) ?: return@launch
+            val msg = store.removeFencesAt(place) ?: return@launch
+            if (!com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService).getAsleep()) {
+                try { tts.speak("$place pahunch gaye! $msg") } catch (_: Exception) {}
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ app limits
+
+    /** Speaks a break alert when a limited app crossed its daily minutes in foreground. */
+    private fun checkAppLimits() {
+        val limits = com.jarvis.assistant.util.AppLimitStore(this).getAll()
+        if (limits.isEmpty()) return
+        val pkg = com.jarvis.assistant.accessibility.JarvisAccessibilityService.foregroundPkg ?: return
+        val since = com.jarvis.assistant.accessibility.JarvisAccessibilityService.foregroundSinceMs
+        if (since <= 0L) return
+        val now = System.currentTimeMillis()
+        for ((app, mins) in limits) {
+            if (!pkg.contains(app, ignoreCase = true)) continue
+            if (now - since < mins * 60_000L) continue
+            val last = alertedLimits[app] ?: 0L
+            if (now - last < 30 * 60_000L) continue
+            alertedLimits[app] = now
+            if (com.jarvis.assistant.util.SettingsManager(this).getAsleep()) continue
+            try { tts.speak("$app ka ${mins} minute limit ho gaya — ab thoda break le lo.") }
+            catch (_: Exception) {}
+        }
+    }
+
+    // ------------------------------------------------------------ podcast
+
+    /** "news sunao / podcast chalao" -> short Hindi podcast from live headlines via the brain. */
+    private suspend fun podcastIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        if (!listOf("podcast", "khabar", "news sunao", "headlines", "news chalao", "kya chal raha hai duniya")
+                .any { s.contains(it) }) return null
+        if (!networkStatus.isOnline()) return "News ke liye internet chahiye — abhi offline hoon."
+        val headlines = try { com.jarvis.assistant.util.NewsClient().topHeadlines(6) }
+        catch (_: Exception) { emptyList() }
+        if (headlines.isEmpty()) return "Abhi news headlines nahi mil pa rahi."
+        val notifs = try {
+            com.jarvis.assistant.notifications.JarvisNotificationListener.summaryOrHelp(limit = 4)
+        } catch (_: Exception) { "" }
+        val text = try {
+            gemini.generateText(
+                "Record a short Hindi news podcast segment for the user. Natural spoken Hindi " +
+                "(Hinglish fine), warm friendly host vibe, 6-10 lines: one intro line, each " +
+                "headline covered briefly with a tiny personal touch, one closing line. " +
+                "No 'sir', no emoji, no headings, no stiff news-anchor tone.\n\n" +
+                "HEADLINES:\n" + headlines.joinToString("\n") { "- $it" } +
+                "\n\nUser's recent context: " + notifs,
+                700
+            )
+        } catch (_: Exception) { null }
+        return text?.takeIf { it.isNotBlank() } ?: "Podcast abhi nahi ban pa raha."
+    }
+
     // ---------------------------------------------------------------- sleep/wake
 
     /**
@@ -1024,11 +1259,31 @@ class AssistantForegroundService : Service() {
             offlineBrain.recordInteraction()
             return it to false
         }
+        chargingAnswerIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to false
+        }
+        translateIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to false
+        }
         routineIfAsked(speech)?.let {
             offlineBrain.recordInteraction()
             return it to true
         }
         screenIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to true
+        }
+        diaryIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to true
+        }
+        geoIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to false
+        }
+        podcastIfAsked(speech)?.let {
             offlineBrain.recordInteraction()
             return it to true
         }
@@ -1305,6 +1560,7 @@ class AssistantForegroundService : Service() {
     override fun onDestroy() {
         try { openWake?.stop() } catch (_: Exception) {}
         try { callAnnouncer?.stop() } catch (_: Exception) {}
+        try { powerReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
         mainHandler.removeCallbacksAndMessages(null)
         proactive?.stop()
         proactive = null

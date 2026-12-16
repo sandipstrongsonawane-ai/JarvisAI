@@ -60,6 +60,7 @@ enum class ActionType(val key: String) {
     SCREEN_OPEN_LINK("screen_open_link"),
     DEVICE_STATUS("device_status"),
     NOTIF_REPLY("notif_reply"),
+    APP_LIMIT("app_limit"),
     PROACTIVE_TIP("proactive_tip"),
     CALENDAR_NEXT("calendar_next"),
     FOCUS_MODE("focus_mode"),

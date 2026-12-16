@@ -25,6 +25,18 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val ev = event ?: return
 
+        // Foreground tracking (powers app time limits): remember which app is
+        // front-and-center and since when it took over.
+        try {
+            if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                val p = ev.packageName?.toString()
+                if (!p.isNullOrBlank() && p != packageName && p != foregroundPkg) {
+                    foregroundPkg = p
+                    foregroundSinceMs = System.currentTimeMillis()
+                }
+            }
+        } catch (_: Exception) {}
+
         // Jarvis app-lock: PIN gate over locked packages
         try {
             if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -188,6 +200,10 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     companion object {
         var instance: JarvisAccessibilityService? = null
+
+        /** Foreground app + when it came to front (app time-limit checks). */
+        @Volatile var foregroundPkg: String? = null
+        @Volatile var foregroundSinceMs: Long = 0L
     }
 
     override fun onServiceConnected() {

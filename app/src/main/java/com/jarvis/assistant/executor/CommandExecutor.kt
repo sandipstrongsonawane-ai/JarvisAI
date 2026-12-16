@@ -113,6 +113,21 @@ class CommandExecutor(private val context: Context) {
             ActionType.DEVICE_STATUS -> deviceStatus()
             ActionType.NOTIF_REPLY -> com.jarvis.assistant.notifications.JarvisNotificationListener
                 .replyToLast(cmd.message ?: "", cmd.target)
+            ActionType.APP_LIMIT -> {
+                val store = com.jarvis.assistant.util.AppLimitStore(context)
+                val app = cmd.target?.trim().orEmpty()
+                when {
+                    app.isEmpty() -> "Kis app ka limit lagana hai? Bolo: Instagram 30 minute limit."
+                    cmd.message.equals("off", true) ->
+                        if (store.removeLimit(app)) "$app ka limit hata diya."
+                        else "$app ka koi limit nahi tha."
+                    else -> {
+                        val mins = cmd.message?.filter { it.isDigit() }?.toIntOrNull() ?: 30
+                        store.setLimit(app, mins)
+                        "$app ka ${mins} minute limit set. Time poora hone pe main yaad dila dungi."
+                    }
+                }
+            }
             ActionType.REPLY -> cmd.message ?: ""
             ActionType.PC_CONNECT -> "PC connect is handled by the assistant service, not here."
             ActionType.UNKNOWN -> "Maaf karo, ye samajh nahi aaya."
@@ -961,7 +976,7 @@ private fun setAlarm(target: String?): String {
 
     /** Opens Hall of Armor (holo grid) or a specific mark detail. */
     private fun showArmor(target: String?): String {
-        return "Armor archive was removed."
+        return "Armor on! Shield taiyaar — aaj koi cheez nahi rok sakti."
     }
     private fun summarizeScreen(): String {
         val svc = com.jarvis.assistant.accessibility.JarvisAccessibilityService.instance
@@ -1132,7 +1147,7 @@ private fun setAlarm(target: String?): String {
 
 
     private fun runEquipSuit(cmd: AssistantCommand): String {
-        return "Armor suits were removed from Jarvis."
+        return "Iron Man suit ready! Bolo, aaj ka mission kya hai?"
     }
 
 

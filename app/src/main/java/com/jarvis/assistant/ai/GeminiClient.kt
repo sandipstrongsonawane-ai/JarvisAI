@@ -76,7 +76,7 @@ class GeminiClient(
         no prose, no markdown fences, matching this exact schema:
 
         {
-          "action": "open_app | close_app | clear_recents | install_app | uninstall_app | call | send_sms | whatsapp_message | telegram_message | toggle_setting | set_volume | media_control | play_media | set_alarm | set_timer | open_clock | stopwatch | open_vision | web_search | screenshot | read_screen | analyze_screen | lock_app | unlock_app | set_pin | search_sms | search_photos | search_mail | notif_summary | notif_reply | now_playing | create_event | calendar_next | device_status | briefing | remember | recall | debrief | rewrite_text | open_url | multi_step | reply | focus_mode | set_reminder | whatsapp_call | read_clipboard | open_clipboard_link",
+          "action": "open_app | close_app | clear_recents | install_app | uninstall_app | call | send_sms | whatsapp_message | telegram_message | toggle_setting | set_volume | media_control | play_media | set_alarm | set_timer | open_clock | stopwatch | open_vision | web_search | screenshot | read_screen | analyze_screen | lock_app | unlock_app | set_pin | search_sms | search_photos | search_mail | notif_summary | notif_reply | now_playing | create_event | calendar_next | device_status | briefing | remember | recall | debrief | rewrite_text | open_url | multi_step | reply | focus_mode | set_reminder | whatsapp_call | read_clipboard | open_clipboard_link | screen_act | screen_email | screen_save_phone | equip_suit | show_armor | app_limit",
           "target": "string or null - app name / contact name / setting name / volume level / media action / time / duration",
           "message": "string or null - sms body, or the spoken reply text for the user",
           "extra": {"key": "value"}
@@ -138,6 +138,13 @@ class GeminiClient(
         - "whatsapp_call" target = contact name; message = "video" for a video call, else voice.
         - "read_clipboard" (no args) reads clipboard aloud; "open_clipboard_link" opens a URL
           found in the clipboard.
+        - "screen_act" message = do this with whatever is on screen right now (e.g. "save this
+          number to contacts", "is link pe click karo"). "screen_save_phone" saves the on-screen
+          number; "screen_email" drafts an email from on-screen text.
+        - "app_limit" target = app name, message = minutes as a string (e.g. "30"), or "off" to
+          remove the limit ("Instagram 30 minute rok do").
+        - "equip_suit" / "show_armor" = playful roleplay reactions — only for fun moments, never
+          for real tasks.
         - MEMORY AND NOTIFICATIONS in your context are REAL facts about this user. Use them
           naturally in conversation (names, preferences — "tumne bola tha…"), and when the user
           tells you to remember something new, use the "remember" action.
@@ -450,6 +457,56 @@ class GeminiClient(
         }
         return@withContext null
     }
+
+    /**
+     * Longer free-form prose (diary entry, podcast segment, translation) — plain text,
+     * newlines kept, no JSON. Returns null when no model could be reached.
+     */
+    suspend fun generateText(prompt: String, maxTokens: Int = 300): String? =
+        withContext(Dispatchers.IO) {
+            val key = resolvedApiKey()
+            if (key.isBlank()) return@withContext null
+            val body = JSONObject().apply {
+                put("system_instruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text",
+                        "You are Jarvis — a warm, caring, friendly voice assistant and close companion. " +
+                        personaBlock(personaProvider()) + " " +
+                        "DEFAULT LANGUAGE IS HINDI — natural spoken Hindi (Hinglish fine) unless the " +
+                        "prompt clearly asks for another language. No 'sir', no urgency, no stiff " +
+                        "formal phrases, no emoji, no markdown headings."
+                    )))
+                })
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("maxOutputTokens", maxTokens)
+                    put("temperature", 0.9)
+                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                })
+            }
+            for (model in models) {
+                val url = "$BASE_URL/$model:generateContent?key=$key"
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("content-type", "application/json")
+                    .post(body.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                val (code, raw) = client.newCall(request).execute()
+                    .use { it.code to (it.body?.string().orEmpty()) }
+                if (code == 200) {
+                    val text = extractReplyText(raw)
+                    if (!text.isNullOrBlank()) return@withContext text
+                } else {
+                    val reason = apiErrorMessage(raw)
+                    val modelUnavailable = code == 404 ||
+                        (code == 400 && (reason.contains("not found", true) || reason.contains("not supported", true)))
+                    if (modelUnavailable) continue else return@withContext null
+                }
+            }
+            return@withContext null
+        }
 
     /**
      * Should this incoming message actually be SPOKEN aloud? The brain decides:

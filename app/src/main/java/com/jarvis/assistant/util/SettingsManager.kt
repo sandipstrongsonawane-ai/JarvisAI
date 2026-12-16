@@ -115,6 +115,9 @@ class SettingsManager(context: Context) {
     fun getPersona(): String = prefs.getString("persona_v1", "friend") ?: "friend"
     fun setPersona(p: String) = prefs.edit().putString("persona_v1", p).apply()
 
+    /** Charging ritual: offer night DND when the charger is plugged in. */
+    fun getChargingRitual(): Boolean = prefs.getBoolean("charging_ritual_v1", true)
+
     /** Sleep mode ("so jao") — conversation mic off, on-device wake stays armed. */
     fun getAsleep(): Boolean = prefs.getBoolean("asleep_v1", false)
     fun setAsleep(v: Boolean) = prefs.edit().putBoolean("asleep_v1", v).apply()
