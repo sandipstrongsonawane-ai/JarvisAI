@@ -313,12 +313,15 @@ class GeminiTtsClient(private val context: Context) {
                 "Say warmly and naturally, like a close caring friend (not robotic, " +
                     "no 'sir'), in the same language the text is written in " +
                     "(Hindi, Marathi, English or Hinglish) — do not translate, " +
-                    "do not change a single word: $text"
+                    "do not change a single word. If it is Hindi or Hinglish, speak it " +
+                    "exactly like a native Indian speaker from India: natural Indian " +
+                    "accent and pronunciation, never a foreign/American accent: $text"
             )))
         }))
         put("generationConfig", JSONObject().apply {
             put("responseModalities", JSONArray().put("AUDIO"))
             put("speechConfig", JSONObject().apply {
+                languageFor(text)?.let { put("languageCode", it) }
                 put("voiceConfig", JSONObject().apply {
                     put("prebuiltVoiceConfig", JSONObject().apply {
                         put("voiceName", VOICE_NAME)
@@ -496,8 +499,35 @@ class GeminiTtsClient(private val context: Context) {
         // "Aoede" is a warm, natural female voice in Gemini TTS.
         private const val VOICE_NAME = "Aoede"
         private val MODELS = listOf(
+            // GA TTS models (v1beta): 130+ languages incl. Hindi, accept languageCode
+            // for a proper Indian accent, and stream raw PCM on :streamGenerateContent.
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            // Older preview models kept as fallback if the new IDs are not enabled yet.
             "gemini-2.5-flash-preview-tts",
             "gemini-2.5-pro-preview-tts"
         )
+
+        /**
+         * BCP-47 languageCode that makes the voice sound INDIAN instead of the
+         * default (often American) pronunciation of Hindi/Hinglish words.
+         * Returns null when the text is clearly some other language, so Gemini's
+         * auto-detection stays in charge.
+         */
+        private val HINGLISH_MARKERS = setOf(
+            "kya", "hai", "nahi", "nahi", "kaise", "kaisa", "tum", "aap", "mujhe", "bolo",
+            "chalo", "karo", "kar", "raha", "rahi", "theek", "accha", "acha", "bhai", "aaj",
+            "kal", "dhanyawad", "shukriya", "ho", "hoga", "kiya", "kiye", "bhej", "padho",
+            "bol", "suno", "yaar", "dost", "kisne", "kiska", "kab", "kyun", "kaise"
+        )
+
+        fun languageFor(text: String): String? {
+            if (text.any { it in '\u0900'..'\u097F' }) return "hi-IN" // Devanagari -> Hindi (India)
+            val words = text.lowercase()
+                .split(Regex("[^a-z]+"))
+                .filter { it.length > 1 }
+            if (words.size >= 2 && words.count { it in HINGLISH_MARKERS } >= 2) return "hi-IN"
+            return null
+        }
     }
 }
