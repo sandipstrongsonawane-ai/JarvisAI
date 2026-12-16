@@ -203,10 +203,11 @@ class GeminiClient(
 
     suspend fun getCommand(userSpeech: String, context: String? = null): AssistantCommand =
         withContext(Dispatchers.IO) {
-        conversationHistory.add("user" to userSpeech)
-
+        // Build the request from history + this turn WITHOUT mutating history yet:
+        // a failed turn must not leave a dangling "user" entry (two user turns in a
+        // row is what Gemini answers with 400 INVALID_ARGUMENT on the next request).
         val contentsArray = JSONArray()
-        conversationHistory.forEach { (role, text) ->
+        (conversationHistory + ("user" to userSpeech)).forEach { (role, text) ->
             val geminiRole = if (role == "assistant") "model" else "user"
             val partsArray = JSONArray().put(JSONObject().put("text", text))
             contentsArray.put(JSONObject().apply {
@@ -242,8 +243,16 @@ class GeminiClient(
         }
 
         var lastFailure = "nothing tried"
+        var lastCode = 0
+        var lastReason = ""
 
         for (model in models) {
+            // 503 (model overloaded) and 429 are often transient or per-model load:
+            // retry the same model briefly, then try the next one instead of
+            // giving up on the whole reply.
+            var attempt = 0
+            while (true) {
+            attempt++
             val url = "$BASE_URL/$model:generateContent?key=$key"
 
             val request = Request.Builder()
@@ -260,8 +269,10 @@ class GeminiClient(
                 val text = extractReplyText(raw)
                 if (text == null) {
                     lastFailure = "$model returned an empty answer"
-                    continue
+                    if (attempt <= 2) continue
+                    break // next model
                 }
+                conversationHistory.add("user" to userSpeech)
                 conversationHistory.add("assistant" to text)
                 pruneHistory()
                 // Free-form: a plain-prose answer IS the reply — never discard it
@@ -274,6 +285,8 @@ class GeminiClient(
 
             val reason = apiErrorMessage(raw)
             lastFailure = "$model → HTTP $code"
+            lastCode = code
+            lastReason = reason
 
             when {
                 code == 404 -> {
@@ -287,29 +300,29 @@ class GeminiClient(
                                 "(AIza se shuru hoti hai) aur Settings me paste karo."
                         )
                     }
-                    continue
+                    break // next model
                 }
-                code == 400 -> {
-                    // INVALID_ARGUMENT — conversation history changes per request;
-                    // trying the next model often succeeds since different models may
-                    // handle the same body differently. If all models fail, we report below.
-                    continue
+                code == 400 -> break // INVALID_ARGUMENT for this model: try the next one
+                code == 429 || code in 500..599 -> {
+                    if (attempt <= 2) {
+                        // Short backoff, then retry the same model once more.
+                        kotlinx.coroutines.delay(600L * attempt)
+                        continue
+                    }
+                    break // still failing: try the next model
                 }
-                else -> {
-                    // Other errors (5xx, etc.) — report after exhausting models
-                }
+                else -> return@withContext AssistantCommand(
+                    action = "reply",
+                    message = describeFailure(code, reason, model)
+                )
             }
-
-            // All models exhausted
-            return@withContext AssistantCommand(
-                action = "reply",
-                message = describeFailure(code, reason, model)
-            )
+            }
         }
 
         return@withContext AssistantCommand(
             action = "reply",
-            message = "Abhi mere paas koi Gemini model live nahi hai ($lastFailure). " +
+            message = if (lastCode != 0) describeFailure(lastCode, lastReason, "Gemini")
+            else "Abhi mere paas koi Gemini model live nahi hai ($lastFailure). " +
                 "Key theek lag rahi hai — bas model list update karni hai."
         )
     }
