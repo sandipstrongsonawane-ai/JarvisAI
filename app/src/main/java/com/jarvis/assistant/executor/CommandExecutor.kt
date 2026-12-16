@@ -1,6 +1,9 @@
 package com.jarvis.assistant.executor
 
+import android.Manifest
 import android.app.SearchManager
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
@@ -400,13 +403,40 @@ class CommandExecutor(private val context: Context) {
 
     // Requires CALL_PHONE permission granted at runtime.
     private fun callContact(name: String?): String {
-        if (name.isNullOrBlank()) return "Whom shall I call?"
-        val number = lookupContactNumber(name) ?: return "$name ka number nahi mila."
+        if (name.isNullOrBlank()) return "Kaun sa number call karun?"
+        // User spoke a raw number (not a contact name) — dial it directly, and
+        // never read the digits back out loud.
+        val direct = if (looksLikeNumber(name)) name.filter { it.isDigit() || it == '+' } else null
+        val number = direct ?: lookupContactNumber(name) ?: return "$name ka number nahi mila."
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
+        if (direct != null) return "Call laga rahi hoon."
         return "Calling $name."
+    }
+
+    private fun looksLikeNumber(s: String): Boolean {
+        val t = s.trim().filter { it.isDigit() || it == '+' || it == ' ' || it == '-' }
+        return t.length >= 6 && t.count { it.isDigit() } >= 6 && t == s.trim()
+    }
+
+    /** Contact display name for a number, or null when unknown / no permission. */
+    private fun resolveContactName(number: String): String? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return null
+        val uri = android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI.buildUpon()
+            .appendPath(android.net.Uri.encode(number)).build()
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME),
+                null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) { null }
     }
 
     // Requires SEND_SMS permission granted at runtime.
@@ -1076,9 +1106,12 @@ private fun setAlarm(target: String?): String {
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Dialing $number."
+            // Speak the CONTACT NAME, never the raw digits.
+            val name = resolveContactName(number)
+            if (name != null) "$name ka number dialer me daal diya."
+            else "Number dialer me daal diya."
         } catch (e: Exception) {
-            "I could not start the dialer."
+            "Dialer nahi khula."
         }
     }
 

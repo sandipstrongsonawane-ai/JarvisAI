@@ -119,15 +119,28 @@ class AssistantForegroundService : Service() {
             { appLabel, from, body, _pkg ->
                 val sm = com.jarvis.assistant.util.SettingsManager(this)
                 if (sm.getAnnounceNotifications()) {
-                    val short = if (body.length > 140) body.take(140) + "…" else body
-                    val who = from.ifBlank { appLabel }
-                    val msg = "$appLabel pe $who ka message aaya: $short"
-                    // Don't interrupt active listening/command; queue as gentle speak.
-                    mainHandler.post {
+                val short = if (body.length > 140) body.take(140) + "…" else body
+                val who = from.ifBlank { appLabel }
+                val msg = "$appLabel pe $who ka message aaya: $short"
+                // The BRAIN decides: only interrupt the user when it actually matters.
+                // Gemini down / no key -> local promo filter, never announce everything.
+                scope.launch {
+                    val geminiKey = sm.getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+                    val important = if (geminiKey.isNotBlank() && networkStatus.isOnline()) {
                         try {
-                            if (!listenCycleRunning) tts.speak(msg)
-                        } catch (_: Exception) {}
+                            gemini.isImportantMessage(appLabel, from, body)
+                        } catch (_: Exception) { null }
+                    } else null
+                    val say = important ?: !looksPromo(body)
+                    if (!say) {
+                        android.util.Log.d("JarvisService", "Notification ignored (not important): $appLabel")
+                        return@launch
                     }
+                    // Don't interrupt active listening/command; queue as gentle speak.
+                    if (!listenCycleRunning) {
+                        try { tts.speak(msg) } catch (_: Exception) {}
+                    }
+                }
                 }
             }
         executor = CommandExecutor(this)
@@ -560,6 +573,21 @@ class AssistantForegroundService : Service() {
                 "DEFAULT LANGUAGE IS HINDI — mirror the user's language (Marathi -> Marathi, " +
                 "English -> English, Hinglish -> Hinglish). No 'sir'. No urgency.")
         }
+    }
+
+    /**
+     * Local fallback when the brain is unreachable: never announce obvious
+     * promotions/ads; everything else is treated as worth speaking.
+     */
+    private fun looksPromo(body: String): Boolean {
+        val b = body.lowercase()
+        val markers = listOf(
+            "offer", "sale", "discount", "coupon", "unsubscribe", "click here",
+            "limited time", "flat rs", "% off", "use code", "shop now", "buy now",
+            "free recharge", "win a", "winner", "congratulations you", "claim now",
+            "apply now", "download the app", "install now"
+        )
+        return markers.any { b.contains(it) }
     }
 
     /**

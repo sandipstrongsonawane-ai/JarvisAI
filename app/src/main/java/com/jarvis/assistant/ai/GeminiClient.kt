@@ -401,4 +401,70 @@ class GeminiClient(
         }
         return@withContext null
     }
+
+    /**
+     * Should this incoming message actually be SPOKEN aloud? The brain decides:
+     * true = interrupt the user, false = boring/promo -> stay silent.
+     * Returns null when no model could be reached, so the caller can fall back
+     * to a small local heuristic instead of announcing everything.
+     */
+    suspend fun isImportantMessage(app: String, from: String, body: String): Boolean? =
+        withContext(Dispatchers.IO) {
+            val key = resolvedApiKey()
+            if (key.isBlank()) return@withContext null
+
+            val prompt = "Incoming notification on this phone.\n" +
+                "App: $app\nSender: $from\nText: ${body.take(300)}\n\n" +
+                "Is it important enough to interrupt the user by reading it aloud right now? " +
+                "YES only for: a real person messaging them, urgent/plan/reminder matters, " +
+                "an OTP or verification code they likely need now, money/bank alerts, " +
+                "someone calling or waiting for a reply. NO for: promotions, offers, ads, " +
+                "marketing, group spam, likes/follows/updates from apps, news digests, " +
+                "routine app notifications. Answer with exactly one word: YES or NO"
+
+            val bodyJson = JSONObject().apply {
+                put("system_instruction", JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text",
+                        "You are a strict notification filter for an Indian user's phone. " +
+                            "Reply with ONLY the single word YES or NO. Nothing else."
+                    )))
+                })
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("maxOutputTokens", 8)
+                    put("temperature", 0f)
+                    put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                })
+            }
+
+            for (model in models) {
+                val url = "$BASE_URL/$model:generateContent?key=$key"
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("content-type", "application/json")
+                    .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                val (code, raw) = try {
+                    client.newCall(request).execute().use { it.code to (it.body?.string().orEmpty()) }
+                } catch (_: Exception) {
+                    return@withContext null
+                }
+                if (code == 200) {
+                    val answer = extractReplyText(raw)?.trim()?.uppercase().orEmpty()
+                    return@withContext when {
+                        answer.startsWith("YES") -> true
+                        answer.startsWith("NO") -> false
+                        else -> null
+                    }
+                }
+                val reason = apiErrorMessage(raw)
+                val modelUnavailable = code == 404 ||
+                    (code == 400 && (reason.contains("not found", true) || reason.contains("not supported", true)))
+                if (!modelUnavailable) return@withContext null
+            }
+            return@withContext null
+        }
 }
