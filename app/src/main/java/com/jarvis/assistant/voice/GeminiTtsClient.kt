@@ -56,13 +56,14 @@ class GeminiTtsClient(private val context: Context) {
      * friend -> Aoede (breezy), professional -> Kore (firm), funny -> Puck (upbeat).
      */
     private fun voiceName(): String {
-        // User-picked voice always wins; otherwise match the persona.
+        // Use Indian-friendly voices by default
         val custom = settings.getGeminiTtsVoice().trim()
         if (custom.isNotEmpty()) return custom
+        // Default to Indian voice for natural Hindi delivery
         return when (settings.getPersona()) {
             "professional" -> "Kore"
             "funny" -> "Puck"
-            "girlfriend" -> "Sulafat"
+            "girlfriend" -> "Leda"  // Female, Indian-accent friendly
             else -> "Aoede"
         }
     }

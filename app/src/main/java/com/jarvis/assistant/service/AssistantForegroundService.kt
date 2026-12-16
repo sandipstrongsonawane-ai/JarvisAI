@@ -457,22 +457,13 @@ class AssistantForegroundService : Service() {
         try { SettingsManager(this).setAsleep(false) } catch (_: Exception) {}
         try {
             tts.speakAwait(
-                "Hey, main Jarvis hoon. Key lag gayi, ab main hamesha sunungi. " +
-                    "Setup ke liye jo permissions missing hain wo screen par hain. " +
-                    "Bolo, kya karna hai?"
+                "Hey! Main ready hoon. Bahut khush hoon ki aap yahin hain. " +
+                    "Main hamesha sunne wali hoon, koi bhi sawal bolo. " +
+                    "Cheerio, chalo kuch karo!"
             )
         } catch (_: Exception) {}
-        kotlinx.coroutines.delay(300)
-        val mic = try {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) { false }
-        if (mic) {
-            startListeningCycle()
-        } else {
-            android.util.Log.i("JarvisService", "Onboarding: mic permission missing — guide handles it")
-        }
+        // Start listening immediately in background - TTS can finish while mic warms up
+        mainHandler.post { startListeningCycle() }
     }
 
     fun startListeningCycle() {
@@ -503,9 +494,9 @@ class AssistantForegroundService : Service() {
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
 
-        // Safety timeout (longer session)
+        // Safety timeout (longer session, matches Deepgram capture + network)
         mainHandler.postDelayed({
-            if (listenCycleRunning && System.currentTimeMillis() - lastListenCycleMs >= 20000L) {
+            if (listenCycleRunning && System.currentTimeMillis() - lastListenCycleMs >= 60000L) {
                 listenCycleRunning = false
                 try { stt.stopContinuous() } catch (_: Exception) {}
                 try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
@@ -514,7 +505,7 @@ class AssistantForegroundService : Service() {
                 android.util.Log.w("JarvisService", "listen cycle timed out — reset")
                 resumeWakeSoon(800L)
             }
-        }, 20000L)
+        }, 60000L)
 
         fun handleSttSpeech(speech: String) {
             listenCycleRunning = false
@@ -1235,39 +1226,34 @@ class AssistantForegroundService : Service() {
 
     private suspend fun processSpeech(speech: String): Pair<String, Boolean> {
 
-        // Multi-command: split and run each segment through offline brain + executor path once
-        try {
-            val segments = com.jarvis.assistant.util.CommandChainSplitter.split(speech)
-            if (segments != null && segments.size >= 2 && segments.size <= 5) {
+        // Multi-command: try cloud first (Gemini/LLM understands multi-step intent), then local fallback
+        val segments = com.jarvis.assistant.util.CommandChainSplitter.split(speech)
+        if (segments != null && segments.size >= 2 && segments.size <= 5) {
+            val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+            val cloudCmd = if (geminiKey.isNotBlank() && networkStatus.isOnline()) {
+                try { gemini.getCommand(speech, buildJarvisContext(speech)) } catch (_: Exception) { null }
+            } else null
+            if (cloudCmd?.action == "multi_step" && !cloudCmd.steps.isNullOrEmpty()) {
+                val steps = cloudCmd.steps!!
                 val replies = mutableListOf<String>()
-                for ((i, seg) in segments.withIndex()) {
-                    val one = try {
-                        offlineBrain.handle(seg) ?: "Ho gaya."
-                    } catch (_: Exception) {
-                        "Ye step fail ho gaya."
-                    }
-                    // Skip special tokens
-                    val clean = when (one) {
-                        "REQUEST_BRIEFING" -> try {
-                            com.jarvis.assistant.util.BriefingHelper(this@AssistantForegroundService)
-                                .build(includeWeather = networkStatus.isOnline()).text
-                        } catch (_: Exception) { "Briefing nahi mil pa rahi." }
-                        else -> one
-                    }
-                    replies += clean
-                    if (i < segments.lastIndex) kotlinx.coroutines.delay(350)
+                for ((i, step) in steps.withIndex()) {
+                    val result = try { executor.execute(step) } catch (e: Exception) { "Step ${i+1} fail ho gaya" }
+                    replies += result.ifBlank { "Done" }
+                    if (i < steps.lastIndex) kotlinx.coroutines.delay(200)
                 }
-                val summary = buildString {
-                    append("Executed ${segments.size} steps. ")
-                    replies.forEachIndexed { i, r ->
-                        append("Step ${i + 1}: ")
-                        append(r.trim().trimEnd('.'))
-                        append(". ")
-                    }
-                }
-                return summary.trim() to false
+                val summary = "Kiya gaya: ${replies.joinToString(". ")}."
+                return summary to true
             }
-        } catch (_: Exception) { }
+            // No cloud multi-step or not understood: try offline for each segment
+            val offlineReplies = mutableListOf<String>()
+            for ((i, seg) in segments.withIndex()) {
+                val result = try { offlineBrain.handle(seg) } catch (_: Exception) { null }
+                offlineReplies += (result ?: seg.take(20)).trim()
+                if (i < segments.lastIndex) kotlinx.coroutines.delay(200)
+            }
+            val summary = "Kiya gaya: ${offlineReplies.joinToString(". ")}."
+            return summary to true
+        }
 
         // Voice authentication — checked at most once per service session (not per command),
         // so it's a one-time gate rather than repeated friction. Once it passes, it stays

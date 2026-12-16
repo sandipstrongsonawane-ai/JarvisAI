@@ -82,7 +82,7 @@ class TextToSpeechHelper(context: Context) {
     private suspend fun speakAwaitInternalSafe(text: String) {
         // Serialize speech to avoid overlap, but never drop replies.
         while (!isSpeaking.compareAndSet(false, true)) {
-            kotlinx.coroutines.delay(80)
+            kotlinx.coroutines.delay(40)  // Reduced wait
         }
         try {
             speakAwaitInternal(text)
