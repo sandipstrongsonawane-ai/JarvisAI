@@ -76,7 +76,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.8.3")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.json:json:20240303")
+    // NOTE: do NOT add org.json:json here. It exposes put(String, float) at compile
+    // time, but Android's framework org.json (core-libart) wins at runtime without a
+    // float overload -> NoSuchMethodError. Compile against the SDK's org.json only.
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 

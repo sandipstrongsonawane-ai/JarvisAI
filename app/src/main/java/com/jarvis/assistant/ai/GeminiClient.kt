@@ -541,7 +541,7 @@ class GeminiClient(
                 }))
                 put("generationConfig", JSONObject().apply {
                     put("maxOutputTokens", 8)
-                    put("temperature", 0f)
+                    put("temperature", 0.0)
                     put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                 })
             }
