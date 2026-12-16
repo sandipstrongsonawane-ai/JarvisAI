@@ -91,6 +91,31 @@ class SettingsManager(context: Context) {
     fun setSttContinuousWake(enabled: Boolean) =
         prefs.edit().putBoolean("stt_continuous_wake_v2", enabled).apply()
 
+    // Fun features
+    fun getFunSuitEnabled(): Boolean = prefs.getBoolean("fun_suit_enabled", false)
+    fun setFunSuitEnabled(enabled: Boolean) = prefs.edit().putBoolean("fun_suit_enabled", enabled).apply()
+
+    fun getVoiceDiaryEnabled(): Boolean = prefs.getBoolean("voice_diary_enabled", false)
+    fun setVoiceDiaryEnabled(enabled: Boolean) = prefs.edit().putBoolean("voice_diary_enabled", enabled).apply()
+
+    fun getChargingRitualEnabled(): Boolean = prefs.getBoolean("charging_ritual_enabled", false)
+    fun setChargingRitualEnabled(enabled: Boolean) = prefs.edit().putBoolean("charging_ritual_enabled", enabled).apply()
+
+    fun getHindiPodcastEnabled(): Boolean = prefs.getBoolean("hindi_podcast_enabled", false)
+    fun setHindiPodcastEnabled(enabled: Boolean) = prefs.edit().putBoolean("hindi_podcast_enabled", enabled).apply()
+
+    // Location reminders
+    fun getLocationRemindersEnabled(): Boolean = prefs.getBoolean("location_reminders_enabled", true)
+    fun setLocationRemindersEnabled(enabled: Boolean) = prefs.edit().putBoolean("location_reminders_enabled", enabled).apply()
+
+    // Live translate
+    fun getLiveTranslateEnabled(): Boolean = prefs.getBoolean("live_translate_enabled", false)
+    fun setLiveTranslateEnabled(enabled: Boolean) = prefs.edit().putBoolean("live_translate_enabled", enabled).apply()
+
+    // App time limits
+    fun getAppLimitsEnabled(): Boolean = prefs.getBoolean("app_limits_enabled", false)
+    fun setAppLimitsEnabled(enabled: Boolean) = prefs.edit().putBoolean("app_limits_enabled", enabled).apply()
+
     /** Auto follow-up listen after reply (can cause repeated beeps on some devices). */
     fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", false)
     fun setAutoFollowUpListen(enabled: Boolean) =

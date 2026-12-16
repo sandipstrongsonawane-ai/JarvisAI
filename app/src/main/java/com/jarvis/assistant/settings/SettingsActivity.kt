@@ -453,6 +453,79 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         root.addView(sectionCard {
+            addView(sectionTitle("Fun Features"))
+
+            // Fun Suit / Armor
+            addView(bodyText("Fun Suit - Wear virtual armor for fun"))
+            val suitStatus = bodyText("Status: ${settings.getFunSuitEnabled()}")
+            addView(suitStatus)
+            addView(hudButton(if (settings.getFunSuitEnabled()) "DISABLE FUN SUIT" else "ENABLE FUN SUIT") {
+                val now = !settings.getFunSuitEnabled()
+                settings.setFunSuitEnabled(now)
+                suitStatus.text = "Status: ${if (now) "ENABLED" else "DISABLED"}"
+                toast(if (now) "Fun suit enabled!" else "Fun suit disabled!")
+            })
+
+            // Voice Diary
+            addView(bodyText("Voice Diary - Voice notes automatically"))
+            val diaryStatus = bodyText("Status: ${if (settings.getVoiceDiaryEnabled()) "ENABLED" else "DISABLED"}")
+            addView(diaryStatus)
+            addView(hudButton(if (settings.getVoiceDiaryEnabled()) "DISABLE VOICE DIARY" else "ENABLE VOICE DIARY") {
+                val now = !settings.getVoiceDiaryEnabled()
+                settings.setVoiceDiaryEnabled(now)
+                diaryStatus.text = "Status: ${if (now) "ENABLED" else "DISABLED"}"
+                toast(if (now) "Voice diary enabled!" else "Voice diary disabled!")
+            })
+
+            // Charging Ritual
+            addView(bodyText("Charging Ritual - Battery reminder when charging overnight"))
+            val chargingStatus = bodyText("Status: ${if (settings.getChargingRitualEnabled()) "ENABLED" else "DISABLED"}")
+            addView(chargingStatus)
+            addView(hudButton(if (settings.getChargingRitualEnabled()) "DISABLE CHARGING RITUAL" else "ENABLE CHARGING RITUAL") {
+                val now = !settings.getChargingRitualEnabled()
+                settings.setChargingRitualEnabled(now)
+                chargingStatus.text = "Status: ${if (now) "ENABLED" else "DISABLED"}"
+                toast(if (now) "Charging ritual enabled!" else "Charging ritual disabled!")
+            })
+
+            // Hindi Podcast Briefing
+            addView(bodyText("Hindi Podcast Briefing - Morning podcast summary"))
+            val podcastStatus = bodyText("Status: ${if (settings.getHindiPodcastEnabled()) "ENABLED" else "DISABLED"}")
+            addView(podcastStatus)
+            addView(hudButton(if (settings.getHindiPodcastEnabled()) "DISABLE HINDI PODCAST" else "ENABLE HINDI PODCAST") {
+                val now = !settings.getHindiPodcastEnabled()
+                settings.setHindiPodcastEnabled(now)
+                podcastStatus.text = "Status: ${if (now) "ENABLED" else "DISABLED"}"
+                toast(if (now) "Hindi podcast enabled!" else "Hindi podcast disabled!")
+            })
+        })
+
+        root.addView(sectionCard {
+            addView(sectionTitle("App Time Limits"))
+            addView(bodyText("Set daily time limits for apps to prevent overuse"))
+            addView(hudButton("MANAGE APP LIMITS") {
+                // TODO: Open app limit management activity
+                toast("App limits will be configured through voice commands like 'Instagram ke limit 30 minute lagao'")
+            })
+        })
+
+        root.addView(sectionCard {
+            addView(sectionTitle("Location Reminders"))
+            addView(bodyText("Save places and get reminders when you reach them"))
+            addView(hudButton("MANAGE LOCATION REMINDERS") {
+                toast("Location reminders managed through voice: 'ghar ki location save karna hai' ya 'home pahunch ke yaad dila do'")
+            })
+        })
+
+        root.addView(sectionCard {
+            addView(sectionTitle("Live Translate"))
+            addView(bodyText("Translate your speech in real-time to other languages"))
+            addView(hudButton("MANAGE TRANSLATE") {
+                toast("Live translate: bolo 'translate to English' ya 'hindi me bolo' jab bhi need ho")
+            })
+        })
+
+        root.addView(sectionCard {
             addView(sectionTitle("Wake / Mic Behavior"))
             addView(bodyText("Default OFF to prevent repeated beeps. Turn ON only if you want always-listening wake word mode (uses battery and may beep on some phones)."))
 

@@ -1379,21 +1379,37 @@ class AssistantForegroundService : Service() {
      */
     private suspend fun cloudReply(speech: String): Pair<String, Boolean>? {
         val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+        val groqKey = SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY }
+        val online = networkStatus.isOnline()
 
-        val command = if (geminiKey.isNotBlank()) {
+        // GROQ IS PRIMARY BRAIN for fast conversational AI
+        // Try Groq chat first for natural Hindi replies (fastest path)
+        val groqChat = if (groqKey.isNotBlank() && online) {
             try {
-                // lastCallFailed means every Gemini model failed (503/429/400...) —
-                // treat it as no answer so the Groq fallback below runs instead of
-                // speaking Gemini's error text.
+                JarvisLlmClient(
+                    apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }
+                ).chat(speech, memoryContext = buildJarvisContext(speech))
+            } catch (e: Exception) {
+                android.util.Log.w("JarvisService", "Groq chat failed: ${e.message}")
+                null
+            }
+        } else null
+
+        // If Groq gives a normal reply, use it (fastest path)
+        if (groqChat != null && groqChat.ok && groqChat.text.isNotBlank()) {
+            return groqChat.text.trim() to true
+        }
+
+        // Fallback: Try Gemini for action parsing or chat if Groq unavailable
+        val command = if (geminiKey.isNotBlank() && online) {
+            try {
                 gemini.getCommand(speech, buildJarvisContext(speech))
                     .takeIf { !gemini.lastCallFailed }
             } catch (e: Exception) {
-                android.util.Log.e("JarvisService", "Gemini failed: ${e.message}")
+                android.util.Log.w("JarvisService", "Gemini failed: ${e.message}")
                 null
             }
-        } else {
-            null
-        }
+        } else null
 
         val action = command?.action?.trim()?.lowercase().orEmpty()
         val actionable = action.isNotEmpty() &&
@@ -1405,7 +1421,7 @@ class AssistantForegroundService : Service() {
             val spoken = try {
                 executor.execute(command)
             } catch (e: Exception) {
-                android.util.Log.e("JarvisService", "Command failed: ${e.message}")
+                android.util.Log.w("JarvisService", "Command failed: ${e.message}")
                 "Ye kar nahi payi."
             }
             if (spoken.isNotBlank()) return spoken to true
