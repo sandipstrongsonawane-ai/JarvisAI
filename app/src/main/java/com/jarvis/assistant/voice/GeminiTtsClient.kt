@@ -131,6 +131,7 @@ class GeminiTtsClient(private val context: Context) {
                 val raw = resp.body?.byteStream() ?: return Stream.TryNext("empty stream")
                 val reader = BufferedReader(InputStreamReader(raw, Charsets.UTF_8))
                 var rate = 24000
+                var channels = AudioFormat.CHANNEL_OUT_MONO
                 var line: String?
                 while (reader.readLine().also { line = it } != null) {
                     val l = line ?: continue
@@ -151,14 +152,37 @@ class GeminiTtsClient(private val context: Context) {
                         val mime = inline.optString("mimeType", "")
                         Regex("rate=(\\d+)").find(mime)?.groupValues?.getOrNull(1)
                             ?.toIntOrNull()?.let { rate = it }
-                        val pcm = Base64.decode(b64, Base64.DEFAULT)
+                        var pcm = Base64.decode(b64, Base64.DEFAULT)
                         if (pcm.isEmpty()) continue
+                        // Gemini sometimes hands back real WAV bytes. Playing a RIFF
+                        // header (and a possibly different sample rate / channels) as
+                        // raw PCM is exactly what made streaming sound worse than the
+                        // old MediaPlayer path — strip the header and honour its format.
+                        if (pcm.size >= 12 && String(pcm, 0, 4) == "RIFF") {
+                            val fmt = WavFormat.parse(pcm)
+                            if (fmt == null) {
+                                // Non-PCM WAV we can't feed to AudioTrack safely:
+                                // fall back to the one-shot path (old quality).
+                                if (!sawAudio) return Stream.TryNext("unsupported WAV format")
+                                continue
+                            }
+                            rate = fmt.sampleRate
+                            channels = if (fmt.channels >= 2)
+                                AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+                            pcm = fmt.data
+                            if (pcm.isEmpty()) continue
+                        }
                         if (activeTrack == null) {
-                            val nt = newTrack(rate)
-                            nt.play()
-                            activeTrack = nt
-                            mine = nt
-                            Log.i(TAG, "Gemini TTS streaming ($model @ ${rate}Hz)")
+                            try {
+                                val nt = newTrack(rate, channels)
+                                nt.play()
+                                activeTrack = nt
+                                mine = nt
+                                Log.i(TAG, "Gemini TTS streaming ($model @ ${rate}Hz)")
+                            } catch (e: Exception) {
+                                Log.w(TAG, "AudioTrack init failed: ${e.message}")
+                                return Stream.TryNext("AudioTrack: ${e.message}")
+                            }
                         }
                         val cur = activeTrack ?: continue
                         var off = 0
@@ -203,9 +227,9 @@ class GeminiTtsClient(private val context: Context) {
         }
     }
 
-    private fun newTrack(sampleRate: Int): AudioTrack {
+    private fun newTrack(sampleRate: Int, channelMask: Int = AudioFormat.CHANNEL_OUT_MONO): AudioTrack {
         var minBuf = try {
-            AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
         } catch (_: Exception) { -2 }
         if (minBuf <= 0) minBuf = sampleRate * 2
         return AudioTrack.Builder()
@@ -219,22 +243,77 @@ class GeminiTtsClient(private val context: Context) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(channelMask)
                     .build()
             )
-            .setBufferSizeInBytes(maxOf(minBuf * 2, sampleRate))
+            // Headroom so a network burst never starves the mixer (that is the
+            // crackle), but small enough that queued audio stays under ~0.5s.
+            .setBufferSizeInBytes(maxOf(minBuf * 4, sampleRate))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+    }
+
+    /** Minimal RIFF/WAVE reader: only uncompressed 16-bit PCM is accepted. */
+    private object WavFormat {
+        data class Parsed(val sampleRate: Int, val channels: Int, val data: ByteArray)
+
+        fun parse(bytes: ByteArray): Parsed? {
+            return try {
+                if (bytes.size < 44 || String(bytes, 0, 4) != "RIFF") return null
+            var pos = 12
+            var rate = 0
+            var channels = 0
+            var bits = 0
+            var dataStart = -1
+            var dataSize = 0
+            while (pos + 8 <= bytes.size) {
+                val id = String(bytes, pos, 4)
+                val size = le32(bytes, pos + 4)
+                val body = pos + 8
+                when (id) {
+                    "fmt " -> {
+                        if (body + 16 > bytes.size) return null
+                        val formatTag = le16(bytes, body)
+                        channels = le16(bytes, body + 2)
+                        rate = le32(bytes, body + 4)
+                        bits = le16(bytes, body + 14)
+                        if (formatTag != 1) return null // compressed audio
+                    }
+                    "data" -> {
+                        dataStart = body
+                        dataSize = if (size <= 0 || size > bytes.size - body)
+                            bytes.size - body else size
+                        break
+                    }
+                }
+                if (size <= 0) break
+                pos = body + size + (size and 1)
+            }
+                if (rate <= 0 || channels <= 0 || bits != 16 || dataStart < 0) return null
+                Parsed(rate, channels, bytes.copyOfRange(dataStart, dataStart + dataSize))
+            } catch (_: Exception) { null }
+        }
+
+        private fun le16(b: ByteArray, i: Int): Int {
+            return (b[i].toInt() and 0xff) or ((b[i + 1].toInt() and 0xff) shl 8)
+        }
+
+        private fun le32(b: ByteArray, i: Int): Int {
+            return (b[i].toInt() and 0xff) or
+                ((b[i + 1].toInt() and 0xff) shl 8) or
+                ((b[i + 2].toInt() and 0xff) shl 16) or
+                ((b[i + 3].toInt() and 0xff) shl 24)
+        }
     }
 
     private fun ttsBody(text: String): JSONObject = JSONObject().apply {
         put("contents", JSONArray().put(JSONObject().apply {
             put("role", "user")
             put("parts", JSONArray().put(JSONObject().put("text",
-                "Read this aloud exactly as written, in its own language (Hindi, Marathi, " +
-                    "English or Hinglish) — do not translate, do not change a single word. " +
-                    "Speak warmly and naturally, like a close caring friend " +
-                    "(not robotic, no 'sir'): $text"
+                "Say warmly and naturally, like a close caring friend (not robotic, " +
+                    "no 'sir'), in the same language the text is written in " +
+                    "(Hindi, Marathi, English or Hinglish) — do not translate, " +
+                    "do not change a single word: $text"
             )))
         }))
         put("generationConfig", JSONObject().apply {
