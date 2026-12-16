@@ -320,11 +320,40 @@ class SettingsActivity : AppCompatActivity() {
             })
 
             addView(bodyText("ElevenLabs Voice ID (optional)"))
-            val elevenVoiceInput = hudEditText(settings.getElevenLabsVoiceId()).apply { hint = "default: Adam voice" }
+            val elevenVoiceInput = hudEditText(settings.getElevenLabsVoiceId())
+                .apply { hint = "default: Talia (female)" }
             addView(elevenVoiceInput)
             addView(hudButton("SAVE VOICE ID") {
                 settings.setElevenLabsVoiceId(elevenVoiceInput.text.toString())
                 toast("ElevenLabs voice ID saved.")
+            })
+
+            addView(bodyText("Voice: female ya male?"))
+            addView(hudButton("FEMALE VOICE (RECOMMENDED)") {
+                settings.setVoiceType("female")
+                // Clear any stale custom ID so the female library default is used.
+                settings.setElevenLabsVoiceId("")
+                elevenVoiceInput.setText("")
+                toast("Female voice selected.")
+            })
+            addView(hudButton("MALE VOICE") {
+                settings.setVoiceType("male")
+                settings.setElevenLabsVoiceId("")
+                elevenVoiceInput.setText("")
+                toast("Male voice selected.")
+            })
+
+            addView(hudButton("TEST ELEVENLABS VOICE") {
+                val el = com.jarvis.assistant.voice.ElevenLabsTtsClient(this@SettingsActivity)
+                if (!el.isConfigured) {
+                    toast("Pehle ElevenLabs key save karo.")
+                    return@hudButton
+                }
+                toast("Generating voice sample...")
+                scope.launch {
+                    val ok = el.speak("Hi, I'm Jarvis. Yeh meri nayi voice hai — kaisi lagi?")
+                    if (!ok) toast(el.lastError ?: "Voice test failed.")
+                }
             })
 
             val cloudVoiceStatus = bodyText(

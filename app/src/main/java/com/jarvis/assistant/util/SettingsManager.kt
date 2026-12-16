@@ -19,8 +19,12 @@ class SettingsManager(context: Context) {
     fun getVoiceType(): String = prefs.getString("voice_type", "male") ?: "male"
     fun setVoiceType(type: String) = prefs.edit().putString("voice_type", type).apply()
 
-    /** Prefer ElevenLabs human voice when online + API key set (default on). */
-    fun getPreferCloudVoice(): Boolean = prefs.getBoolean("prefer_cloud_voice", false)
+    /**
+     * Prefer ElevenLabs human voice when online + API key set.
+     * Defaults to true: setting a key used to leave this off, so the app stayed on the
+     * robotic system voice and looked broken. Without a key nothing is attempted anyway.
+     */
+    fun getPreferCloudVoice(): Boolean = prefs.getBoolean("prefer_cloud_voice", true)
     fun setPreferCloudVoice(enabled: Boolean) =
         prefs.edit().putBoolean("prefer_cloud_voice", enabled).apply()
 
