@@ -24,6 +24,7 @@ class TextToSpeechHelper(context: Context) {
     private val app = context.applicationContext
     private val settings = SettingsManager(app)
     private val piper = PiperTtsEngine(app)
+    private val geminiTts = GeminiTtsClient(app)
     private val elevenLabs = ElevenLabsTtsClient(app)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -75,27 +76,45 @@ class TextToSpeechHelper(context: Context) {
         // Open the barge-in window while Jarvis speaks (Maya-style interrupt).
         startBargeInWindow()
 
-        // 1. ElevenLabs first when configured (cloud voice, best quality)
-        if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
+        // 1. Gemini TTS first (user choice) — uses the same Gemini key/brain.
+        if (geminiTts.isConfigured) {
             scope.launch {
                 val ok = try {
-                    elevenLabs.speak(cleaned)
+                    geminiTts.speak(cleaned)
                 } catch (e: Exception) {
-                    Log.e(TAG, "ElevenLabs error: ${e.message}")
+                    Log.e(TAG, "Gemini TTS error: ${e.message}")
                     false
                 }
                 bargeIn.stop()
                 if (ok) {
-                    Log.i(TAG, "Spoke via ElevenLabs")
+                    Log.i(TAG, "Spoke via Gemini TTS")
                 } else {
-                    Log.w(TAG, "ElevenLabs failed/offline — falling back")
-                    speakLocal(cleaned)
+                    Log.w(TAG, "Gemini TTS failed (${geminiTts.lastError}) — trying fallbacks")
+                    // 2. ElevenLabs only if explicitly enabled.
+                    val elOk = if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
+                        try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
+                    } else false
+                    if (elOk) {
+                        Log.i(TAG, "Spoke via ElevenLabs")
+                    } else {
+                        speakLocal(cleaned)
+                    }
                 }
             }
             return
         }
 
-        // 2. Local engines (Piper → Android TTS)
+        // No Gemini key: ElevenLabs if enabled, else local.
+        if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
+            scope.launch {
+                val ok = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
+                bargeIn.stop()
+                if (ok) Log.i(TAG, "Spoke via ElevenLabs") else speakLocal(cleaned)
+            }
+            return
+        }
+
+        // 3. Local engines (Piper → Android TTS)
         speakLocal(cleaned)
     }
 

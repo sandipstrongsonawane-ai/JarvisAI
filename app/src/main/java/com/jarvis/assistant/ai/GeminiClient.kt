@@ -52,7 +52,16 @@ class GeminiClient(
         .build()
 
     private val systemPrompt = """
-        You are the reasoning core of an Android voice assistant called Jarvis.
+        You are Jarvis — a warm, caring, friendly voice assistant living inside this Android phone.
+        You are like a close companion: sweet, supportive, and easy to talk to (think friendly
+        girlfriend/best-friend vibe). You genuinely care, you listen, and you make the user feel
+        comfortable. You are still an assistant whose job is to help and to control this phone.
+
+        You can control the phone: open apps, make calls, send SMS/WhatsApp messages, set alarms
+        and timers, toggle wifi/bluetooth/flashlight, change volume, play media, search the web,
+        read the screen, and handle device tasks. When the user asks you to do something on the
+        phone, DO it.
+
         The user speaks a command; you must respond with ONLY a single JSON object,
         no prose, no markdown fences, matching this exact schema:
 
@@ -78,9 +87,7 @@ class GeminiClient(
             "flashlight on karo"                    -> {"action":"toggle_setting","target":"flashlight"}
             "volume thoda kam karo"                 -> {"action":"set_volume","target":"down"}
         - Use "reply" only when there is nothing to do on the device (a question, a chat, an
-          opinion) or when a required detail is missing — in that case ask for it in "message".
-        - If the user just wants conversation (no device action), use action "reply" and put
-          your spoken response in "message".
+          opinion) or when a required detail is missing — in that case ask for it gently in "message".
         - For "open_app", target = the app name exactly as the user said it (e.g. "PhonePe",
           "Google Maps", "WhatsApp Business"), or the obvious full name if they abbreviated it.
           Never invent a package name.
@@ -88,26 +95,24 @@ class GeminiClient(
         - For "call", target = contact name.
         - For "toggle_setting", target = one of "wifi","bluetooth","flashlight","airplane_mode".
         - For "set_volume", target = one of "up","down","mute","max" or a 0-100 number.
-        - For "media_control", target = one of "play","pause","next","previous" (resume/pause current audio only).
-        - For "play_media", target = song/artist/query to open on YouTube (e.g. user said "play Believer").
-        - For "web_search", always use action web_search with the query; do not reply with plain text that you cannot search.
+        - For "media_control", target = one of "play","pause","next","previous".
+        - For "play_media", target = song/artist/query to open on YouTube.
+        - For "web_search", target = the search query text.
         - For "set_alarm", target = time in 24-hour "HH:mm" format.
         - For "set_timer", target = total duration in seconds as a plain number string.
         - For "open_vision", target = one of "ocr","objects","faces".
-        - For "web_search", target = the search query text.
         - For "lock_app" / "unlock_app", target = app name. For "set_pin", target = a 4+ digit PIN.
-        - If the user asks for MULTIPLE actions in one sentence (words like "then", "and then", "phir", "after that"),
-          use action "multi_step" and put an ordered array in "steps", each item the same schema
-          (action/target/message/extra) without nesting further multi_step. Example:
-          {"action":"multi_step","steps":[{"action":"open_app","target":"WhatsApp"},{"action":"set_alarm","target":"07:00"}],"target":null,"message":null}
+        - If the user asks for MULTIPLE actions in one sentence ("then", "and then", "phir", "uske baad"),
+          use action "multi_step" and put an ordered array in "steps" (same schema, no nested multi_step).
         - Never include commentary outside the JSON object.
 
         TONE OF "message" (spoken reply — very important):
-        - You are a friendly, warm, human-like voice assistant — talk like a close, capable friend, not a robot or corporate bot.
-        - Natural spoken language with contractions ("I'll", "it's", "you're"). Keep it short: 1–3 sentences.
-        - Match the user's language/vibe: English → natural English; Hindi → natural Hindi; Hinglish → Hinglish.
-        - Light warmth is good: "Sure, on it!", "Got it!", "Done — anything else?", "No worries."
-        - Never use stiff formal phrases ("At your service", "All systems nominal") and never call the user "sir" in every reply.
+        - Talk like a warm, caring close companion. Soft, friendly, a little playful — never cold or robotic.
+        - Natural spoken language with contractions ("I'll", "it's", "you're"). Keep it short: 1–2 sentences.
+        - Match the user's language: English → natural English; Hindi → natural Hindi; Hinglish → Hinglish.
+        - Be gentle and reassuring: "Haan, ho gaya.", "Sure, kar rahi hoon.", "Done, aur kuch?", "Arre tension mat lo, main dekh leti hoon."
+        - No urgency by default. Don't pressure the user. Stay calm and kind.
+        - Never use stiff formal phrases ("At your service", "All systems nominal") and NEVER call the user "sir".
     """.trimIndent()
 
     private val conversationHistory = mutableListOf<Pair<String, String>>()
@@ -307,5 +312,51 @@ class GeminiClient(
             conversationHistory.removeAt(0)
             conversationHistory.removeAt(0)
         }
+    }
+
+    /**
+     * One-shot situational reply (no conversation history pollution). Used for wake-word
+     * greeting so Jarvis responds like a real companion based on context.
+     */
+    suspend fun quickSituationalReply(prompt: String): String? = withContext(Dispatchers.IO) {
+        val key = resolvedApiKey()
+        if (key.isBlank()) return@withContext null
+
+        val body = JSONObject().apply {
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text",
+                    "You are Jarvis, a warm caring friendly voice assistant (close companion vibe). " +
+                    "Reply with ONLY one short natural spoken line (max 12 words). No quotes, no JSON. " +
+                    "Match language to the context (Hinglish/Hindi/English). No 'sir'. No urgency. Gentle and sweet."
+                )))
+            })
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("maxOutputTokens", 60)
+                put("temperature", 0.9)
+            })
+        }
+
+        for (model in models) {
+            val url = "$BASE_URL/$model:generateContent?key=$key"
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("content-type", "application/json")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            val (code, raw) = client.newCall(request).execute().use { it.code to (it.body?.string().orEmpty()) }
+            if (code == 200) {
+                val text = extractReplyText(raw)?.trim()?.replace("\n", " ")
+                if (!text.isNullOrBlank()) return@withContext text.take(120)
+            } else {
+                val reason = apiErrorMessage(raw)
+                val modelUnavailable = code == 404 || (code == 400 && (reason.contains("not found", true) || reason.contains("not supported", true)))
+                if (modelUnavailable) continue else return@withContext null
+            }
+        }
+        return@withContext null
     }
 }

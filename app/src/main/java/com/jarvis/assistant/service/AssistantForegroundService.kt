@@ -378,11 +378,8 @@ class AssistantForegroundService : Service() {
             android.widget.Toast.makeText(this, "Listening…", android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {}
 
-        // Friendly ack — then wait for TTS before STT (long listen window still applies)
-        val ack = "Yes? I'm listening."
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
-        try { tts.speak(ack) } catch (_: Exception) {}
 
         // Safety timeout (longer session)
         mainHandler.postDelayed({
@@ -467,8 +464,13 @@ class AssistantForegroundService : Service() {
             }
         }
 
-        // After Yes sir finishes, open long STT window
-        mainHandler.postDelayed({ beginStt(false) }, 1600L)
+        // Situational friendly ack (Gemini brain when available), then listen.
+        // Runs after beginStt is defined (local function) so it can be referenced.
+        scope.launch {
+            val ack = situationalWakeAck()
+            try { tts.speak(ack) } catch (_: Exception) {}
+            mainHandler.postDelayed({ beginStt(false) }, 1200L)
+        }
     }
 
 
@@ -522,7 +524,45 @@ class AssistantForegroundService : Service() {
             append(mem)
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
-            append("\nRespond as Jarvis: friendly, warm, natural spoken language, like a close friend who is great with phones. Never robotic or overly formal.")
+            append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. No 'sir'. No urgency.")
+        }
+    }
+
+    /**
+     * Wake-word greeting: ask Gemini for a short situational line (time/day/battery),
+     * otherwise fall back to a local friendly line. Never formal.
+     */
+    private suspend fun situationalWakeAck(): String {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val day = java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(java.util.Date())
+        val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+        val bat = try {
+            val bm = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+            bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (_: Exception) { -1 }
+        val low = bat in 0..20
+        val late = hour >= 23 || hour < 5
+
+        // Try Gemini for a natural, situation-aware line.
+        try {
+            val prompt = buildString {
+                append("User just said your wake word. It is $day $time. ")
+                if (bat >= 0) append("Battery is $bat%. ")
+                if (low) append("Battery is low. ")
+                if (late) append("It is late night. ")
+                append("Greet them warmly and ask how you can help. Keep it one short spoken line.")
+            }
+            val line = gemini.quickSituationalReply(prompt)
+            if (!line.isNullOrBlank()) return line
+        } catch (_: Exception) { }
+
+        // Local fallback (no key / no network) — still warm.
+        return when {
+            low -> "Haan, main hoon. Battery thodi low hai, batao kya karna hai?"
+            late -> "Haan, main sun rahi hoon. Itni raat ko kya madad karun?"
+            hour < 12 -> "Good morning! Batao, main kya karun?"
+            hour < 17 -> "Haan, bol na. Main yahin hoon."
+            else -> "Hi! Batao, kya help chahiye?"
         }
     }
 

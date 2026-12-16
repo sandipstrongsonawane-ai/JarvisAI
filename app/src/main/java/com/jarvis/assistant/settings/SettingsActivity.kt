@@ -291,17 +291,41 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
 
+        val focusGemini = intent?.getStringExtra("focus") == "gemini_key"
+        var geminiInputRef: EditText? = null
         root.addView(sectionCard {
-            addView(sectionTitle("Cloud API Keys"))
-            addView(bodyText("Keys device par locally save hote hain. local.properties/BuildConfig fallback bhi kaam karega."))
+            addView(sectionTitle("Gemini — dimaag + awaaz (zaroori)"))
+            addView(bodyText("Gemini hi Jarvis ka dimaag hai. Yahin key daalo — save hote hi main tumhare phone ko control karne aur baat karne ke liye ready. Key sirf tumhare device par save hoti hai."))
 
             addView(bodyText("Gemini API Key"))
-            val geminiInput = hudEditText(settings.getGeminiApiKey()).apply { hint = "AIza..." }
+            val geminiInput = hudEditText(settings.getGeminiApiKey()).apply { hint = "AIza... (aistudio.google.com se lo)" }
+            geminiInputRef = geminiInput
             addView(geminiInput)
-            addView(hudButton("SAVE GEMINI KEY") {
-                settings.setGeminiApiKey(geminiInput.text.toString())
-                toast("Gemini key saved.")
+            addView(hudButton("SAVE GEMINI KEY & START") {
+                val k = geminiInput.text.toString().trim()
+                settings.setGeminiApiKey(k)
+                if (k.isBlank()) {
+                    toast("Key khaali hai — Gemini key daalo.")
+                } else {
+                    toast("Gemini connect ho gaya. Main ready hoon 💙")
+                    try { startForegroundService(Intent(this@SettingsActivity, com.jarvis.assistant.service.AssistantForegroundService::class.java)) } catch (_: Exception) {}
+                    // Speak a friendly confirmation in Gemini voice.
+                    Thread {
+                        try {
+                            val t = com.jarvis.assistant.voice.GeminiTtsClient(this@SettingsActivity)
+                            kotlinx.coroutines.runBlocking { t.speak("Hey, main aa gayi. Ab batao, kya karna hai?") }
+                        } catch (_: Exception) {}
+                    }.start()
+                    // After key, guide through remaining permissions.
+                    startActivity(Intent(this@SettingsActivity, com.jarvis.assistant.ui.SetupGuideActivity::class.java))
+                }
             })
+            if (focusGemini) {
+                geminiInput.requestFocus()
+            }
+
+            addView(bodyText("Optional fallback (zaroori nahi): Groq / ElevenLabs"))
+
 
             addView(bodyText("Groq API Key"))
             val groqInput = hudEditText(settings.getGroqApiKey()).apply { hint = "gsk_..." }

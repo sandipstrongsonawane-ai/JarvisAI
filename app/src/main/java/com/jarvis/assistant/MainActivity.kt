@@ -184,6 +184,7 @@ class MainActivity : AppCompatActivity(),
 
         scheduleFeedbackPromptCheck()
         handleUnlockIntentIfPresent(intent)
+        promptGeminiKeyIfMissing()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -334,6 +335,11 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun ensureListening() {
+        val key = settings.getGeminiApiKey().trim().ifEmpty { com.jarvis.assistant.BuildConfig.GEMINI_API_KEY.trim() }
+        if (key.isBlank()) {
+            promptGeminiKeyIfMissing(force = true)
+            return
+        }
         try {
             val i = Intent(this, AssistantForegroundService::class.java)
             startForegroundService(i)
@@ -356,6 +362,31 @@ class MainActivity : AppCompatActivity(),
                 )
             } catch (_: Exception) {}
         }
+    }
+
+    /**
+     * Gemini is the brain + voice. If no key is set, open Settings straight to the
+     * Gemini key box so the user can paste it and Jarvis comes alive immediately.
+     */
+    private fun promptGeminiKeyIfMissing(force: Boolean = false) {
+        val key = settings.getGeminiApiKey().trim().ifEmpty { com.jarvis.assistant.BuildConfig.GEMINI_API_KEY.trim() }
+        if (key.isNotBlank() && !force) return
+        val shown = getSharedPreferences("jarvis_ui", MODE_PRIVATE).getBoolean("gemini_key_prompted", false)
+        if (shown && !force) return
+        if (!force) getSharedPreferences("jarvis_ui", MODE_PRIVATE).edit().putBoolean("gemini_key_prompted", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Gemini se dimaag jodo")
+            .setMessage("Main tumhari Jarvis hoon — phone control karne aur baat karne ke liye mujhe Gemini API key chahiye. Bas ek baar key daal do, phir main ready hoon. (Gemini hi mera dimaag aur meri awaaz hai.)")
+            .setPositiveButton("Key daalo") { _, _ ->
+                startActivity(Intent(this, com.jarvis.assistant.settings.SettingsActivity::class.java)
+                    .putExtra("focus", "gemini_key"))
+            }
+            .setNeutralButton("Setup guide") { _, _ ->
+                startActivity(Intent(this, com.jarvis.assistant.ui.SetupGuideActivity::class.java))
+            }
+            .setNegativeButton("Baad mein", null)
+            .setCancelable(true)
+            .show()
     }
 
 }
