@@ -40,7 +40,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening calendar to save \"$title\". Confirm the time on screen."
+            "Calendar khol rahi hoon \"$title\" save karne ke liye. Time screen pe confirm kar lena."
         } catch (e: Exception) {
             "Couldn't open calendar: ${e.message}"
         }
@@ -110,7 +110,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening contacts to save $phone."
+            "Contacts khol rahi hoon $phone save karne ke liye."
         } catch (e: Exception) {
             "Couldn't open contacts: ${e.message}"
         }
@@ -141,7 +141,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening link."
+            "Link khol rahi hoon."
         } catch (e: Exception) {
             "Couldn't open link."
         }

@@ -23,9 +23,9 @@ class ClipboardHelper(private val context: Context) {
                 context.startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                "Opening the link from the clipboard."
+                "Clipboard ka link khol rahi hoon."
             } catch (_: Exception) {
-                "I couldn't open that link."
+                "Ye link nahi khula."
             }
         } else {
             "Clipboard does not contain a web link. It says: ${text.take(120)}"

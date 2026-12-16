@@ -547,7 +547,9 @@ class AssistantForegroundService : Service() {
             append(mem)
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
-            append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. No 'sir'. No urgency.")
+            append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. " +
+                "DEFAULT LANGUAGE IS HINDI — mirror the user's language (Marathi -> Marathi, " +
+                "English -> English, Hinglish -> Hinglish). No 'sir'. No urgency.")
         }
     }
 
@@ -583,7 +585,7 @@ class AssistantForegroundService : Service() {
         return when {
             low -> "Haan, main hoon. Battery thodi low hai, batao kya karna hai?"
             late -> "Haan, main sun rahi hoon. Itni raat ko kya madad karun?"
-            hour < 12 -> "Good morning! Batao, main kya karun?"
+            hour < 12 -> "Subah bakhair! Batao, main kya karun?"
             hour < 17 -> "Haan, bol na. Main yahin hoon."
             else -> "Hi! Batao, kya help chahiye?"
         }
@@ -594,27 +596,27 @@ class AssistantForegroundService : Service() {
         val sb = StringBuilder()
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val hello = when {
-            hour < 12 -> "Good morning"
-            hour < 17 -> "Good afternoon"
-            else -> "Good evening"
+            hour < 12 -> "Subah bakhair"
+            hour < 17 -> "Namaste, dupahar ho gayi"
+            else -> "Shubh sandhya"
         }
         val name = try {
             SettingsManager(this).getUserName().let {
-                if (it.isBlank() || it == "User") "sir" else it
+                if (it.isBlank() || it == "User") "dost" else it
             }
         } catch (_: Exception) {
-            "sir"
+            "dost"
         }
         sb.append("$hello, $name. ")
 
         val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
             .format(java.util.Date())
-        sb.append("The time is $time. ")
+        sb.append("Samay $time. ")
 
         try {
             val bm = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
             val bat = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            sb.append("Power levels are at $bat percent. ")
+            sb.append("Battery $bat percent hai. ")
         } catch (_: Exception) {
         }
 
@@ -623,7 +625,7 @@ class AssistantForegroundService : Service() {
         } catch (_: Exception) {
             false
         }
-        sb.append(if (online) "Network is online. " else "Network is offline. ")
+        sb.append(if (online) "Network chal raha hai. " else "Network nahi hai. ")
 
         // Calendar (next events)
         try {
@@ -631,7 +633,7 @@ class AssistantForegroundService : Service() {
             if (!cal.contains("permission is not granted") && !cal.contains("No upcoming")) {
                 sb.append("Calendar: ").append(cal).append(" ")
             } else if (cal.contains("No upcoming")) {
-                sb.append("No upcoming calendar events. ")
+                sb.append("Aage koi meeting nahi hai. ")
             }
         } catch (_: Exception) {
         }
@@ -644,7 +646,7 @@ class AssistantForegroundService : Service() {
                 val short = if (notifs.length > 350) notifs.take(350) + "…" else notifs
                 sb.append(short).append(" ")
             } else if (notifs.contains("Notification access is off")) {
-                sb.append("Notification access is off. ")
+                sb.append("Notification access band hai. ")
             }
         } catch (_: Exception) {
         }
@@ -655,7 +657,7 @@ class AssistantForegroundService : Service() {
                 if (loc != null) {
                     val w = weatherClient.getWeather(loc.lat, loc.lon)
                     if (w != null) {
-                        sb.append("Weather in ${loc.cityName}: ${w.tempCelsius} degrees, ${w.condition}. ")
+                        sb.append("Mausam ${loc.cityName}: ${w.tempCelsius} degree, ${w.condition}. ")
                     }
                 }
             } catch (_: Exception) {
@@ -663,14 +665,14 @@ class AssistantForegroundService : Service() {
             try {
                 val headlines = com.jarvis.assistant.util.NewsClient().topHeadlines(3)
                 if (headlines.isNotEmpty()) {
-                    sb.append("Top headlines: ")
+                    sb.append("Top khabrein: ")
                     sb.append(headlines.mapIndexed { i, h -> "${i + 1}. $h" }.joinToString(" "))
                     sb.append(" ")
                 }
             } catch (_: Exception) {
             }
         } else {
-            sb.append("Weather and news unavailable offline. ")
+            sb.append("Offline me weather aur news nahi mil pa rahe. ")
         }
 
         sb.append("Everything's all set. What would you like to do?")
@@ -687,20 +689,20 @@ class AssistantForegroundService : Service() {
                 val replies = mutableListOf<String>()
                 for ((i, seg) in segments.withIndex()) {
                     val one = try {
-                        offlineBrain.handle(seg) ?: "Done."
+                        offlineBrain.handle(seg) ?: "Ho gaya."
                     } catch (_: Exception) {
-                        "Step failed."
+                        "Ye step fail ho gaya."
                     }
                     // Skip special tokens
                     val clean = when (one) {
                         "REQUEST_BRIEFING" -> try {
                             com.jarvis.assistant.util.BriefingHelper(this@AssistantForegroundService)
                                 .build(includeWeather = networkStatus.isOnline()).text
-                        } catch (_: Exception) { "Briefing unavailable." }
+                        } catch (_: Exception) { "Briefing nahi mil pa rahi." }
                         else -> one
                     }
                     replies += clean
-                    if (i < segments.lastIndex) kotlinx.coroutines.delay(650)
+                    if (i < segments.lastIndex) kotlinx.coroutines.delay(350)
                 }
                 val summary = buildString {
                     append("Executed ${segments.size} steps. ")
@@ -721,7 +723,7 @@ class AssistantForegroundService : Service() {
             val sample = withContext(Dispatchers.IO) { voiceAuth.captureSample() }
             val passed = sample != null && voiceAuth.verify(sample)
             if (!passed) {
-                return "Voice authentication failed. The command was not executed. Please try again." to false
+                return "Voice authentication fail hua. Command nahi chala. Dobara try karo." to false
             }
             voiceSessionVerified = true
         }
@@ -741,9 +743,9 @@ class AssistantForegroundService : Service() {
         val offlineReply = try {
             offlineBrain.handle(speech)
         } catch (e: SecurityException) {
-            "I don't have permission to do that. Please grant it in the app's settings."
+            "Iske liye permission chahiye. App ki settings me allow kar do."
         } catch (e: Exception) {
-            "Something went wrong running that command."
+            "Ye command chalate waqt kuch gadbad ho gaya."
         }
 
         val result = if (offlineReply == "REQUEST_BRIEFING") {
@@ -801,7 +803,7 @@ class AssistantForegroundService : Service() {
                 executor.execute(command)
             } catch (e: Exception) {
                 android.util.Log.e("JarvisService", "Command failed: ${e.message}")
-                "I couldn't carry that one out."
+                "Ye kar nahi payi."
             }
             if (spoken.isNotBlank()) return spoken to true
         }
@@ -823,7 +825,7 @@ class AssistantForegroundService : Service() {
         }
         if (groq != null && groq.ok && groq.text.isNotBlank()) return groq.text to true
 
-        return ("I couldn't reach my online brain just now. On-device things — opening apps, " +
+        return ("Abhi online brain se connect nahi ho paya. Offline cheezein — app kholna, " +
             "alarms, volume, flashlight — still work. Mind trying again?") to true
     }
 
@@ -837,15 +839,15 @@ class AssistantForegroundService : Service() {
         val fileName = FileFinder.extractFileName(speech) ?: return null
 
         if (!FileFinder.hasStorageAccess()) {
-            return "I need storage access to read files. Please grant \"All files access\" " +
+            return "File padhne ke liye storage access chahiye. \"All files access\" " +
                 "for Jarvis in Settings, then try again."
         }
         if (!networkStatus.isOnline()) {
-            return "I found that you mean a file, but reading it needs the cloud brain and I'm offline right now."
+            return "Lagta hai file ka naam hai, par file padhne ke liye cloud brain chahiye aur abhi offline hoon."
         }
 
         val file = withContext(Dispatchers.IO) { FileFinder.findFile(fileName) }
-            ?: return "I couldn't find a file named \"$fileName\" on this device."
+            ?: return "Is device me \"$fileName\" naam ki file nahi mili."
 
         val content = withContext(Dispatchers.IO) { FileFinder.readTextCapped(file) }
             ?: return "I found \"$fileName\" but couldn't read it — it may not be a text file."
@@ -880,9 +882,9 @@ class AssistantForegroundService : Service() {
         if (!networkStatus.isOnline()) return "I need an internet connection to check the weather."
 
         val location = locationHelper.getCurrentLocation()
-            ?: return "I couldn't get your current location. Make sure location permission is granted."
+            ?: return "Current location nahi mil pa rahi. Location permission de do."
         val weather = weatherClient.getWeather(location.lat, location.lon)
-            ?: return "I couldn't reach the weather service just now."
+            ?: return "Abhi weather service se baat nahi ho payi."
 
         return "It's ${weather.tempCelsius}°C and ${weather.condition} in ${location.cityName}."
     }

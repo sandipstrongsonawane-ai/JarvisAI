@@ -106,11 +106,20 @@ class GeminiClient(
           use action "multi_step" and put an ordered array in "steps" (same schema, no nested multi_step).
         - Never include commentary outside the JSON object.
 
+        LANGUAGE OF "message" (spoken reply — MOST IMPORTANT):
+        - DEFAULT IS HINDI. Unless the user clearly used another language, answer in natural spoken Hindi.
+        - Mirror the user exactly: they speak Marathi → you reply Marathi. They speak English → English.
+          They speak Hinglish → Hinglish, with the same casual mix they used. Same script they used
+          (Devanagari stays Devanagari, Latin Hinglish stays Latin Hinglish).
+        - Write it the way a person SAYS it out loud, never written/formal Hindi
+          (bad: "आपका अनुरोध स्वीकार किया गया", good: "हो गया।").
+        - Example replies: "हाँ, खोल रही हूँ।", "हो गया, और कुछ?", "कर रही हूँ, एक मिनट।",
+          "अरे टेंशन मत लो, मैं देख लेती हूँ।"
+
         TONE OF "message" (spoken reply — very important):
         - Talk like a warm, caring close companion. Soft, friendly, a little playful — never cold or robotic.
-        - Natural spoken language with contractions ("I'll", "it's", "you're"). Keep it short: 1–2 sentences.
-        - Match the user's language: English → natural English; Hindi → natural Hindi; Hinglish → Hinglish.
-        - Be gentle and reassuring: "Haan, ho gaya.", "Sure, kar rahi hoon.", "Done, aur kuch?", "Arre tension mat lo, main dekh leti hoon."
+        - Keep it short: 1–2 sentences, natural contractions and casual words.
+        - Be gentle and reassuring: "हो गया।", "कर रही हूँ।", "और कुछ बोलो।", "टेंशन मत लो।"
         - No urgency by default. Don't pressure the user. Stay calm and kind.
         - Never use stiff formal phrases ("At your service", "All systems nominal") and NEVER call the user "sir".
     """.trimIndent()
@@ -136,11 +145,13 @@ class GeminiClient(
             })
             put("contents", contentsArray)
             put("generationConfig", JSONObject().apply {
-                // Generous cap: newer Flash models bill internal "thinking" tokens against
-                // this budget, and a 300 cap used to truncate the JSON mid-object, which
-                // then looked like a parse failure. This is a ceiling, not a target, so
-                // normal short replies are just as fast.
-                put("maxOutputTokens", 800)
+                // Ceiling, not a target: the reply is one small JSON object. Lowering it
+                // from 800 trims tail latency on models that bill internal "thinking"
+                // tokens against this budget, without risking mid-object truncation.
+                put("maxOutputTokens", 500)
+                // No chain-of-thought: the reply is one tiny JSON object, so paying for
+                // "thinking" tokens only adds latency to every voice turn.
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
         }
 
@@ -148,7 +159,7 @@ class GeminiClient(
         if (key.isBlank()) {
             return@withContext AssistantCommand(
                 action = "reply",
-                message = "I need a Gemini API key before I can think online. Add it in Settings, under Cloud API Keys."
+                message = "Mujhe online sochne ke liye Gemini key chahiye. Settings me jaake Cloud API Keys me add kar do."
             )
         }
 
@@ -195,9 +206,9 @@ class GeminiClient(
                 if (code == 404 && reason.isBlank()) {
                     return@withContext AssistantCommand(
                         action = "reply",
-                        message = "That Gemini key got rejected before the model was even checked — " +
-                            "it doesn't look like a complete AI Studio key. Copy it again from aistudio.google.com " +
-                            "(it starts with AIza) and paste it in Settings."
+                        message = "Ye Gemini key model check se pehle hi reject ho gayi — " +
+                            "lagta hai puri AI Studio key nahi hai. Aistudio.google.com se dobara copy karo " +
+                            "(AIza se shuru hoti hai) aur Settings me paste karo."
                     )
                 }
                 continue
@@ -212,8 +223,8 @@ class GeminiClient(
 
         return@withContext AssistantCommand(
             action = "reply",
-            message = "None of the Gemini models I know are live right now ($lastFailure). " +
-                "Your key is probably fine — the model list just needs refreshing."
+            message = "Abhi mere paas koi Gemini model live nahi hai ($lastFailure). " +
+                "Key theek lag rahi hai — bas model list update karni hai."
         )
     }
 
@@ -253,14 +264,14 @@ class GeminiClient(
                 reason.contains("API_KEY_INVALID", true) ||
                 reason.contains("permission", true)
             if (keyProblem) {
-                "Your Gemini key wasn't accepted ($code). Could you re-check it in Settings?"
+                "Gemini key accept nahi hui ($code). Settings me ek baar check kar lo?"
             } else {
-                "Gemini turned that request down ($code): ${reason.ifBlank { "bad request" }}"
+                "Gemini ne request reject kar di ($code): ${reason.ifBlank { "bad request" }}"
             }
         }
-        code == 429 -> "Gemini is rate-limiting me right now ($code). Give it a moment, then ask again."
-        code in 500..599 -> "Gemini had a server hiccup ($code). Try again shortly."
-        else -> "Gemini rejected $model ($code): ${reason.ifBlank { "unknown error" }}"
+        code == 429 -> "Gemini abhi rate limit kar raha hai ($code). Thoda ruk ke phir poochho."
+        code in 500..599 -> "Gemini ka server thoda gadbad hai ($code). Thodi der baad try karo."
+        else -> "Gemini ne $model reject kiya ($code): ${reason.ifBlank { "unknown error" }}"
     }
 
     private fun parseCommandJson(text: String): AssistantCommand {
@@ -276,10 +287,10 @@ class GeminiClient(
                 } else if (arr.length() == 1) {
                     parseOne(arr.getJSONObject(0))
                 } else {
-                    AssistantCommand(action = "reply", message = "Sorry, I couldn't parse that.")
+                    AssistantCommand(action = "reply", message = "Maaf karo, samajh nahi aaya. Ek baar aur bolo.")
                 }
             } catch (e2: Exception) {
-                AssistantCommand(action = "reply", message = "Sorry, I couldn't parse that.")
+                AssistantCommand(action = "reply", message = "Maaf karo, samajh nahi aaya. Ek baar aur bolo.")
             }
         }
     }
@@ -327,7 +338,9 @@ class GeminiClient(
                 put("parts", JSONArray().put(JSONObject().put("text",
                     "You are Jarvis, a warm caring friendly voice assistant (close companion vibe). " +
                     "Reply with ONLY one short natural spoken line (max 12 words). No quotes, no JSON. " +
-                    "Match language to the context (Hinglish/Hindi/English). No 'sir'. No urgency. Gentle and sweet."
+                    "DEFAULT LANGUAGE IS HINDI — reply in natural spoken Hindi unless the prompt is clearly " +
+                    "in another language (Marathi -> Marathi, English -> English). " +
+                    "No 'sir'. No urgency. Gentle and sweet."
                 )))
             })
             put("contents", JSONArray().put(JSONObject().apply {
@@ -337,6 +350,7 @@ class GeminiClient(
             put("generationConfig", JSONObject().apply {
                 put("maxOutputTokens", 60)
                 put("temperature", 0.9)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             })
         }
 

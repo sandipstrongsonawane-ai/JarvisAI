@@ -34,12 +34,12 @@ class ReminderScheduler(private val context: Context) {
             } else {
                 am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             }
-            val note = message.ifBlank { "your reminder" }
-            "Understood. I'll remind you about $note in $minutes minutes."
+            val note = message.ifBlank { "tumhari reminder" }
+            "Theek hai — $minutes minute me yaad dila dungi: $note."
         } catch (_: SecurityException) {
-            "Alarm permission is restricted. Allow exact alarms in system settings."
+            "Alarm permission restricted hai. System settings me exact alarms allow karo."
         } catch (_: Exception) {
-            "I couldn't set that reminder."
+            "Ye reminder set nahi ho paya."
         }
     }
 

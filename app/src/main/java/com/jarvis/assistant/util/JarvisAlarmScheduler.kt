@@ -37,7 +37,7 @@ object JarvisAlarmScheduler {
                 context.startActivity(intent)
                 val h12 = if (hour24 % 12 == 0) 12 else hour24 % 12
                 val ampm = if (hour24 < 12) "AM" else "PM"
-                "Opening system clock — alarm $h12:${"%02d".format(minute)} $ampm."
+                "System clock khol rahi hoon — alarm $h12:${"%02d".format(minute)} $ampm."
             } else {
                 scheduleInApp(context, hour24, minute, label)
             }
@@ -69,11 +69,11 @@ object JarvisAlarmScheduler {
             }
             val h12 = if (hour24 % 12 == 0) 12 else hour24 % 12
             val ampm = if (hour24 < 12) "AM" else "PM"
-            return "In-app alarm set for $h12:${"%02d".format(minute)} $ampm (ringtone + vibrate)."
+            return "Alarm set: $h12:${"%02d".format(minute)} $ampm (ringtone + vibrate)."
         } catch (_: SecurityException) {
-            return "Alarm permission restricted — allow exact alarms in system settings."
+            return "Alarm permission restricted hai — system settings me exact alarms allow karo."
         } catch (e: Exception) {
-            return "Could not schedule alarm: ${e.message}"
+            return "Alarm set nahi ho paya: ${e.message}"
         }
     }
 }

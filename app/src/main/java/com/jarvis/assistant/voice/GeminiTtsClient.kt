@@ -2,8 +2,12 @@ package com.jarvis.assistant.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.util.Base64
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import android.util.Log
 import com.jarvis.assistant.BuildConfig
 import com.jarvis.assistant.util.SettingsManager
@@ -30,12 +34,16 @@ class GeminiTtsClient(private val context: Context) {
 
     private val settings = SettingsManager(context)
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
     @Volatile
     private var player: MediaPlayer? = null
+
+    /** Live streaming player, so barge-in / stop() can cut it off mid-sentence. */
+    @Volatile
+    private var activeTrack: AudioTrack? = null
 
     var lastError: String? = null
         private set
@@ -60,6 +68,17 @@ class GeminiTtsClient(private val context: Context) {
         if (cleaned.isBlank()) return@withContext false
 
         for (model in MODELS) {
+            // Fast path: stream the audio and start speaking on the first chunk.
+            // This removes the "wait for the whole sentence to be generated" delay.
+            when (val s = streamSpeak(model, key, cleaned)) {
+                is Stream.Ok -> return@withContext true
+                is Stream.Fatal -> {
+                    lastError = s.reason
+                    return@withContext false
+                }
+                is Stream.TryNext -> Log.d(TAG, "stream $model skipped: ${s.reason}")
+            }
+            // Slow path: one-shot generateContent (also the fallback if SSE is unsupported.
             when (val r = synthesize(model, key, cleaned)) {
                 is Result.Ok -> {
                     val played = withContext(Dispatchers.Main) { playAwait(r.file) }
@@ -78,26 +97,161 @@ class GeminiTtsClient(private val context: Context) {
         false
     }
 
-    private fun synthesize(model: String, key: String, text: String): Result {
-        return try {
-            val body = JSONObject().apply {
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text",
-                        "Say warmly and naturally, like a close caring friend (not robotic, no 'sir'): $text"
-                    )))
-                }))
-                put("generationConfig", JSONObject().apply {
-                    put("responseModalities", JSONArray().put("AUDIO"))
-                    put("speechConfig", JSONObject().apply {
-                        put("voiceConfig", JSONObject().apply {
-                            put("prebuiltVoiceConfig", JSONObject().apply {
-                                put("voiceName", VOICE_NAME)
-                            })
-                        })
+    /**
+     * Streaming TTS: `:streamGenerateContent?alt=sse` returns the speech as PCM
+     * chunks as soon as they are generated, so playback starts immediately instead
+     * of waiting for the whole reply. Returns [Stream.Ok] as soon as any audio has
+     * actually been played (so we never double-speak by falling back afterwards).
+     */
+    private suspend fun streamSpeak(model: String, key: String, text: String): Stream {
+        var sawAudio = false
+        var framesWritten = 0L
+        var mine: AudioTrack? = null
+        try {
+            val req = Request.Builder()
+                .url("$BASE/$model:streamGenerateContent?alt=sse&key=$key")
+                .addHeader("Content-Type", "application/json")
+                .post(ttsBody(text).toString().toRequestBody(JSON))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val msg = apiMessage(resp.body?.string().orEmpty())
+                    Log.w(TAG, "TTS stream $model HTTP ${resp.code}: ${msg.take(160)}")
+                    return when {
+                        resp.code == 401 || resp.code == 403 -> Stream.Fatal("Gemini key rejected (${resp.code})")
+                        resp.code == 429 -> Stream.Fatal("Gemini quota limit (429)")
+                        resp.code == 404 || (resp.code == 400 && msg.contains("not found", true)) ->
+                            Stream.TryNext("$model unavailable")
+                        resp.code in 500..599 -> Stream.TryNext("Gemini server ${resp.code}")
+                        else -> Stream.TryNext("TTS stream HTTP ${resp.code}")
+                    }
+                }
+
+                val raw = resp.body?.byteStream() ?: return Stream.TryNext("empty stream")
+                val reader = BufferedReader(InputStreamReader(raw, Charsets.UTF_8))
+                var rate = 24000
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    val l = line ?: continue
+                    if (!l.startsWith("data:")) continue
+                    val payload = l.substringAfter("data:").trim()
+                    if (payload.isEmpty() || payload == "[DONE]") continue
+                    val json = try { JSONObject(payload) } catch (_: Exception) { continue }
+                    if (json.has("error")) {
+                        if (sawAudio) break
+                        return Stream.TryNext(apiMessage(payload).ifBlank { "stream error" })
+                    }
+                    val parts = json.optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+                    for (i in 0 until parts.length()) {
+                        val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                        val b64 = inline.optString("data", null)
+                        if (b64.isNullOrBlank()) continue
+                        val mime = inline.optString("mimeType", "")
+                        Regex("rate=(\\d+)").find(mime)?.groupValues?.getOrNull(1)
+                            ?.toIntOrNull()?.let { rate = it }
+                        val pcm = Base64.decode(b64, Base64.DEFAULT)
+                        if (pcm.isEmpty()) continue
+                        if (activeTrack == null) {
+                            val nt = newTrack(rate)
+                            nt.play()
+                            activeTrack = nt
+                            mine = nt
+                            Log.i(TAG, "Gemini TTS streaming ($model @ ${rate}Hz)")
+                        }
+                        val cur = activeTrack ?: continue
+                        var off = 0
+                        while (off < pcm.size) {
+                            val n = cur.write(pcm, off, pcm.size - off)
+                            if (n <= 0) break
+                            off += n
+                        }
+                        sawAudio = true
+                        framesWritten += pcm.size / 2
+                    }
+                }
+
+                if (!sawAudio) return Stream.TryNext("no streamed audio")
+                val cur = activeTrack
+                if (cur != null && framesWritten > 0) {
+                    val deadline = System.currentTimeMillis() + 20_000L
+                    while (System.currentTimeMillis() < deadline) {
+                        // Barge-in / stop() replaced or dropped this track — stop waiting.
+                        if (activeTrack !== cur) break
+                        val head = cur.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        if (head >= framesWritten) break
+                        kotlinx.coroutines.delay(40)
+                    }
+                    if (activeTrack === cur) {
+                        try { cur.stop() } catch (_: Exception) {}
+                        activeTrack = null
+                    }
+                }
+                return Stream.Ok
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini TTS stream error: ${e.message}")
+            return if (sawAudio) Stream.Ok
+            else Stream.TryNext("stream: ${e.message ?: "network"}")
+        } finally {
+            val m = mine
+            if (m != null) {
+                if (activeTrack === m) activeTrack = null
+                try { m.release() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun newTrack(sampleRate: Int): AudioTrack {
+        var minBuf = try {
+            AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        } catch (_: Exception) { -2 }
+        if (minBuf <= 0) minBuf = sampleRate * 2
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuf * 2, sampleRate))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
+    private fun ttsBody(text: String): JSONObject = JSONObject().apply {
+        put("contents", JSONArray().put(JSONObject().apply {
+            put("role", "user")
+            put("parts", JSONArray().put(JSONObject().put("text",
+                "Read this aloud exactly as written, in its own language (Hindi, Marathi, " +
+                    "English or Hinglish) — do not translate, do not change a single word. " +
+                    "Speak warmly and naturally, like a close caring friend " +
+                    "(not robotic, no 'sir'): $text"
+            )))
+        }))
+        put("generationConfig", JSONObject().apply {
+            put("responseModalities", JSONArray().put("AUDIO"))
+            put("speechConfig", JSONObject().apply {
+                put("voiceConfig", JSONObject().apply {
+                    put("prebuiltVoiceConfig", JSONObject().apply {
+                        put("voiceName", VOICE_NAME)
                     })
                 })
-            }
+            })
+        })
+    }
+
+    private fun synthesize(model: String, key: String, text: String): Result {
+        return try {
+            val body = ttsBody(text)
 
             val req = Request.Builder()
                 .url("$BASE/$model:generateContent?key=$key")
@@ -202,6 +356,12 @@ class GeminiTtsClient(private val context: Context) {
         try { player?.stop() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
         player = null
+        activeTrack?.let { t ->
+            activeTrack = null
+            try { t.pause() } catch (_: Exception) {}
+            try { t.flush() } catch (_: Exception) {}
+            try { t.release() } catch (_: Exception) {}
+        }
     }
 
     private fun clean(text: String): String = text
@@ -242,6 +402,12 @@ class GeminiTtsClient(private val context: Context) {
         data class Ok(val file: File) : Result()
         data class TryNext(val reason: String) : Result()
         data class Fatal(val reason: String) : Result()
+    }
+
+    private sealed class Stream {
+        object Ok : Stream()
+        data class TryNext(val reason: String) : Stream()
+        data class Fatal(val reason: String) : Stream()
     }
 
     companion object {

@@ -91,7 +91,7 @@ object ScreenActHelper {
             return Plan(
                 clipped,
                 AssistantCommand(action = ActionType.OPEN_URL.key, target = "mailto:$email"),
-                "Opening email to $email."
+                "$email ko email likhne khol rahi hoon."
             )
         }
 

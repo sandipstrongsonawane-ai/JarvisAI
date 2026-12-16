@@ -51,7 +51,7 @@ class OfflineBrain(
                 i.putExtra(com.jarvis.assistant.vision.VisionActivity.EXTRA_MODE, "identify")
                 i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(i)
-                "Opening identity scan."
+                "Identity scan khol rahi hoon."
             } catch (_: Exception) { "Couldn't open vision identify." }
         }
         Regex("""(?:enroll face as|remember this face as|save face as)\s+(.+)""").find(cmd)?.let { m ->
@@ -208,7 +208,7 @@ class OfflineBrain(
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(i)
-                "Opening maps to your location."
+                "Location wale maps khol rahi hoon."
             } catch (_: Exception) {
                 "Couldn't open maps."
             }
@@ -434,14 +434,14 @@ class OfflineBrain(
                 " about " in cmd -> text.substringAfter(" about ").trim()
                 else -> "your reminder"
             }
-            if (mins == null) return "Say: remind me in 10 minutes to check the oven."
+            if (mins == null) return "Bolo: 10 minute me oven check karne ka reminder do."
             return executor.execute(com.jarvis.assistant.model.AssistantCommand("set_reminder", mins.toString(), msg))
         }
         if (containsAny(cmd, "do that again", "repeat last command")) {
             val last = com.jarvis.assistant.util.CommandHistoryStore(context).last()
-            if (last.isNullOrBlank()) return "I don't have a previous command to repeat."
+            if (last.isNullOrBlank()) return "Abhi koi pichla command repeat karne ko nahi hai."
             if (last.equals(text, true) || last.lowercase().contains("do that again")) {
-                return "I can't repeat that safely."
+                return "Ye repeat karna safe nahi hoga."
             }
             return handle(last)
         }
@@ -569,7 +569,7 @@ class OfflineBrain(
                     )
                     parts.add(result)
                 }
-                return "Macro \"${macro.name}\" executed. " + parts.joinToString(" ")
+                return "Macro \"${macro.name}\" chala diya. " + parts.joinToString(" ")
             }
         }
 
@@ -591,23 +591,23 @@ class OfflineBrain(
         if (containsAny(cmd, "battery", "charge left", "battery level", "battery percentage")) {
             val level = batteryLevel()
             return when {
-                level <= 15 -> "Power levels are critically low at $level percent. I recommend connecting to a charger."
-                level <= 30 -> "Battery is currently at $level percent."
-                else -> "Power levels are stable at $level percent."
+                level <= 15 -> "Battery bahut kam hai — $level percent. Charger laga lo."
+                level <= 30 -> "Battery abhi $level percent hai."
+                else -> "Battery $level percent hai, sab stable hai."
             }
         }
 
         // Offline identity / connectivity (keep these off the cloud path)
         if (containsAny(cmd, "who are you", "what are you", "introduce yourself") ||
             (cmd == "jarvis" || cmd == "hey jarvis")) {
-            return "I am JARVIS — offline-first on this device. Local control first; cloud only when needed."
+            return "Main Jarvis hoon — pehle offline, zarurat pade tab cloud."
         }
         if (containsAny(cmd, "are you online", "are you offline", "offline mode", "cloud mode")) {
             val online = try {
                 com.jarvis.assistant.util.NetworkStatusManager(context).isOnline()
             } catch (_: Exception) { false }
             return if (online)
-                "Network is available. I still run device commands offline-first."
+                "Network available hai. Device commands phir bhi pehle offline chalte hain."
             else
                 "We are offline. Briefing, security, memory, and device control still work."
         }
@@ -615,7 +615,7 @@ class OfflineBrain(
             (containsAny(cmd, "network") && containsAny(cmd, "status", "check"))) {
             return try {
                 val online = com.jarvis.assistant.util.NetworkStatusManager(context).isOnline()
-                if (online) "You are connected." else "No active network connection."
+                if (online) "Internet chal raha hai." else "Abhi koi network nahi hai."
             } catch (_: Exception) {
                 "Unable to read network status."
             }
@@ -643,17 +643,17 @@ class OfflineBrain(
         if (cmd.startsWith("remember ") || cmd.startsWith("yaad rakh") || cmd.startsWith("yaad rakho")) {
             var note = text.substringAfter(" ").trim()
             if (note.lowercase().startsWith("that ")) note = note.substring(5).trim()
-            if (note.isBlank()) return "What should I remember for you?"
+            if (note.isBlank()) return "Kya yaad rakhna hai tumhare liye?"
             memory.remember("last_note", note)
             memory.rememberFact(note)
             conversationContext.addMessage("Noted.", isUserInput = false)
-            return "Noted. I've stored that in long-term memory."
+            return "Theek hai, long-term memory me save kar diya."
         }
         if (containsAny(cmd, "what did i tell you", "what did you remember", "recall that", "recall my note", "what do you remember", "my memories", "yaad hai")) {
             val facts = memory.getFacts(8)
             val last = memory.recall("last_note")
             val reply = when {
-                facts.isNotEmpty() -> "Here's what I remember: " + facts.takeLast(5).joinToString("; ")
+                facts.isNotEmpty() -> "Mujhe yaad hai: " + facts.takeLast(5).joinToString("; ")
                 last != null -> last
                 else -> "You haven't asked me to remember anything yet."
             }
@@ -663,10 +663,10 @@ class OfflineBrain(
         if (containsAny(cmd, "forget that", "forget it", "clear memory", "forget everything")) {
             if (containsAny(cmd, "everything", "all")) {
                 memory.clear()
-                return "All long-term memories have been cleared."
+                return "Saari long-term memories clear kar di."
             }
             memory.forget("last_note")
-            return "As you wish. That note has been cleared."
+            return "Theek hai, wo note hata diya."
         }
 
         // Auto-learn routine summary
@@ -708,11 +708,11 @@ class OfflineBrain(
 
         if (containsAny(cmd, "enable background listen", "background listen on", "always listen")) {
             com.jarvis.assistant.util.SettingsManager(context).setBackgroundListen(true)
-            return "Background listening enabled. I'll keep an ear out for the wake word."
+            return "Background listening on. Main wake word sun rahi hoon."
         }
         if (containsAny(cmd, "disable background listen", "background listen off", "stop always listen")) {
             com.jarvis.assistant.util.SettingsManager(context).setBackgroundListen(false)
-            return "Background listening disabled. Use the widget or open the app to talk."
+            return "Background listening off. Baat karne ke liye widget ya app kholo."
         }
 
 
@@ -722,13 +722,13 @@ class OfflineBrain(
                 val n = com.jarvis.assistant.util.NetworkStatusManager(context)
                 if (n.isOnline()) "online" else "offline"
             } catch (_: Exception) { "unknown" }
-            return "Systems check complete. Power at $bat percent. Network is $net. Core routines are operational."
+            return "Sab theek hai. Battery $bat percent, network $net."
         }
 
         // Help and identity — pure JARVIS
         if (containsAny(cmd, "who are you", "what are you", "your name")) {
-            return "I am J.A.R.V.I.S. — Just A Rather Very Intelligent System. " +
-                   "I run primarily on-device. Most commands require no external connection."
+            return "Main J.A.R.V.I.S. hoon — Just A Rather Very Intelligent System. " +
+                   "Zyadatar kaam is device par hi hota hai, internet ki zarurat nahi."
         }
         
         if (containsAny(cmd, "what do you see", "what's in front", "whats in front", "describe scene", "analyze scene", "scan scene")) {
@@ -738,8 +738,8 @@ class OfflineBrain(
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(i)
-                "Scanning the scene."
-            } catch (_: Exception) { "Couldn't open vision." }
+                "Scene scan kar rahi hoon."
+            } catch (_: Exception) { "Vision nahi khula." }
         }
         if (containsAny(cmd, "read text", "read the text", "ocr", "scan text")) {
             return try {
@@ -748,8 +748,8 @@ class OfflineBrain(
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(i)
-                "Reading text."
-            } catch (_: Exception) { "Couldn't open text recognition." }
+                "Text padh rahi hoon."
+            } catch (_: Exception) { "Text recognition nahi khula." }
         }
         if (containsAny(cmd, "detect faces", "how many faces", "face detection")) {
             return try {
@@ -758,26 +758,26 @@ class OfflineBrain(
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(i)
-                "Scanning for faces."
-            } catch (_: Exception) { "Couldn't open face detection." }
+                "Chehre dhoondh rahi hoon."
+            } catch (_: Exception) { "Face detection nahi khula." }
         }
 
 
         if (containsAny(cmd, "keep listening", "continue listening", "stay listening", "go on") || cmd == "continue") {
-            return "I'm listening for your next request."
+            return "Main sun rahi hoon, bolo."
         }
 
         if (containsAny(cmd, "what can you do", "help me", "list commands", "your capabilities", "voice commands") || cmd == "help") {
-            return "Here's what you can say after Hey Jarvis — " +
-                   "open or close apps, install or uninstall, clear recents, " +
-                   "call or WhatsApp message someone, volume up down mute, play pause next song, " +
-                   "flashlight wifi bluetooth, set timer or alarm, " +
-                   "what's on my screen, share screen, save this number, " +
-                   "what did I miss from WhatsApp, search SMS photos or mail, " +
-                   "schedule a meeting, rewrite this text, briefing, security report, " +
-                   "go to home screen, take a screenshot, where am I, " +
-                   "and multi-step: open Chrome and then play music. " +
-                   "After I answer you can follow up without saying Hey Jarvis again."
+            return "Hey Jarvis bolne ke baad ye keh sakte ho — " +
+                   "app kholo ya band karo, install uninstall, recents clear, " +
+                   "call ya WhatsApp message, volume up down mute, gaana play pause next, " +
+                   "flashlight wifi bluetooth, timer ya alarm laga do, " +
+                   "screen pe kya hai, share screen, ye number save karo, " +
+                   "WhatsApp pe kya miss hua, SMS photo ya mail search, " +
+                   "meeting schedule karo, ye text likho, briefing, security report, " +
+                   "home screen pe jao, screenshot lo, main kahan hoon, " +
+                   "aur multi-step: Chrome kholo aur phir music chalao. " +
+                   "Jawab ke baad bina Hey Jarvis bole bhi follow-up kar sakte ho."
         }
 
         // Auto-learn: proactively surface a learned habit before falling back to generic suggestions
@@ -1422,11 +1422,11 @@ class OfflineBrain(
             "plus", "+" -> a + b
             "minus", "-" -> a - b
             "times", "multiplied by", "*", "x" -> a * b
-            "divided by", "/" -> if (b != 0.0) a / b else return "Can't divide by zero."
+            "divided by", "/" -> if (b != 0.0) a / b else return "Zero se divide nahi kar sakte."
             else -> return null
         }
         val formatted = if (result == result.toLong().toDouble()) result.toLong().toString() else result.toString()
-        return "The result is $formatted."
+        return "Nateeja: $formatted."
     }
 
     private fun timeFormat() = SimpleDateFormat("hh:mm a", Locale.getDefault())

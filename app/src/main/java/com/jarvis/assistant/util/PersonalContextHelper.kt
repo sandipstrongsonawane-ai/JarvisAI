@@ -186,7 +186,7 @@ class PersonalContextHelper(private val context: Context) {
                 try {
                     if (intent.resolveActivity(context.packageManager) != null) {
                         context.startActivity(intent)
-                        return "Opening mail search for \"$q\"."
+                        return "Mail me \"$q\" search kar rahi hoon."
                     }
                 } catch (_: Exception) {}
             }
@@ -208,7 +208,7 @@ class PersonalContextHelper(private val context: Context) {
         val parts = CommandChainSplitter.split(t) ?: listOf(t)
         if (parts.size == 1) {
             val one = runStep(parts[0])
-            return if (one.isNotBlank()) one else "Done."
+            return if (one.isNotBlank()) one else "Ho gaya."
         }
         val out = mutableListOf<String>()
         for ((i, step) in parts.withIndex()) {
