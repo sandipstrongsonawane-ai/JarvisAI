@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import com.jarvis.assistant.ai.JarvisLlmClient
+import com.jarvis.assistant.model.ActionType
 
 /**
  * Always-alive foreground service. Wake-word detection (Porcupine) should call
@@ -692,37 +693,75 @@ class AssistantForegroundService : Service() {
         } else if (offlineReply != null) {
             offlineReply to false
         } else if (networkStatus.isOnline()) {
-            val groq = try {
-                JarvisLlmClient(apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }).chat(
-                    speech,
-                    history = emptyList(),
-                    memoryContext = buildJarvisContext(speech)
-                )
-            } catch (e: Exception) {
-                null
-            }
-            if (groq != null && groq.ok && groq.text.isNotBlank()) {
-                groq.text to true
-            } else {
-                try {
-                    val command = gemini.getCommand(speech)
-                    try { com.jarvis.assistant.ui.HudController.executing() } catch (_: Exception) {}
-                executor.execute(command) to true
-                } catch (e: Exception) {
-                    val hint = groq?.error.orEmpty()
-                    if (hint.contains("API key", ignoreCase = true)) {
-                        "Cloud intelligence is not configured. On-device commands remain fully operational." to true
-                    } else {
-                        "I was unable to reach external systems. Please try an on-device command." to true
-                    }
-                }
-            }
+            cloudReply(speech)
         } else {
             "I'm currently offline and lack a local protocol for that request." to false
         }
 
         offlineBrain.recordInteraction()
         return result
+    }
+
+    /**
+     * The online half of the pipeline: Gemini is the brain that turns a spoken sentence
+     * into an ACTION, so it runs first and its action is executed for real.
+     *
+     * Groq used to run first and only returns prose, which meant a Gemini key never got
+     * a chance to act: "open PhonePe" (not in the hardcoded offline patterns) was answered
+     * with a friendly sentence and nothing opened. Now:
+     *   Gemini action  -> execute via CommandExecutor -> speak the real outcome
+     *   Gemini "reply" -> speak its answer (already written in Jarvis tone)
+     *   Gemini down    -> Groq prose fallback, then a polite line
+     */
+    private suspend fun cloudReply(speech: String): Pair<String, Boolean> {
+        val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+
+        val command = if (geminiKey.isNotBlank()) {
+            try {
+                gemini.getCommand(speech)
+            } catch (e: Exception) {
+                android.util.Log.e("JarvisService", "Gemini failed: ${e.message}")
+                null
+            }
+        } else {
+            null
+        }
+
+        val action = command?.action?.trim()?.lowercase().orEmpty()
+        val actionable = action.isNotEmpty() &&
+            action != "reply" &&
+            ActionType.fromKey(action) != ActionType.UNKNOWN
+
+        if (command != null && actionable) {
+            try { com.jarvis.assistant.ui.HudController.executing() } catch (_: Exception) {}
+            val spoken = try {
+                executor.execute(command)
+            } catch (e: Exception) {
+                android.util.Log.e("JarvisService", "Command failed: ${e.message}")
+                "I couldn't carry that one out."
+            }
+            if (spoken.isNotBlank()) return spoken to true
+        }
+
+        // Pure conversation, or Gemini already explained a failure — use its own words
+        // instead of paying for a second network round trip.
+        command?.message?.takeIf { it.isNotBlank() }?.let { return it to true }
+
+        val groq = try {
+            JarvisLlmClient(
+                apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }
+            ).chat(
+                speech,
+                history = emptyList(),
+                memoryContext = buildJarvisContext(speech)
+            )
+        } catch (e: Exception) {
+            null
+        }
+        if (groq != null && groq.ok && groq.text.isNotBlank()) return groq.text to true
+
+        return ("I couldn't reach my online brain just now. On-device things — opening apps, " +
+            "alarms, volume, flashlight — still work. Mind trying again?") to true
     }
 
     /**

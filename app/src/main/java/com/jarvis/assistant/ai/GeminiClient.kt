@@ -67,9 +67,23 @@ class GeminiClient(
         both and always respond with the same JSON schema regardless of input language.
 
         Rules:
+        - ACT, DON'T CHAT. If the sentence asks you to do something on the phone — open or
+          close an app, call, message, alarm, timer, volume, flashlight, screenshot, search —
+          return that action. Never answer an imperative with a "reply" that merely promises
+          to do it; the app executes the action and then speaks the result itself.
+          Examples:
+            "open phonepe" / "phonepe kholo"        -> {"action":"open_app","target":"PhonePe"}
+            "instagram khol do"                     -> {"action":"open_app","target":"Instagram"}
+            "10 minute ka timer lagao"              -> {"action":"set_timer","target":"600"}
+            "flashlight on karo"                    -> {"action":"toggle_setting","target":"flashlight"}
+            "volume thoda kam karo"                 -> {"action":"set_volume","target":"down"}
+        - Use "reply" only when there is nothing to do on the device (a question, a chat, an
+          opinion) or when a required detail is missing — in that case ask for it in "message".
         - If the user just wants conversation (no device action), use action "reply" and put
           your spoken response in "message".
-        - For "open_app", target must be the common app name as installed (e.g. "WhatsApp", "Camera").
+        - For "open_app", target = the app name exactly as the user said it (e.g. "PhonePe",
+          "Google Maps", "WhatsApp Business"), or the obvious full name if they abbreviated it.
+          Never invent a package name.
         - For "send_sms", target = contact name, message = body text.
         - For "call", target = contact name.
         - For "toggle_setting", target = one of "wifi","bluetooth","flashlight","airplane_mode".

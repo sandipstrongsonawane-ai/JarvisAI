@@ -1288,6 +1288,17 @@ class OfflineBrain(
         cmd.startsWith("install ") ->
             AssistantCommand("install_app", original.substringAfter(" ").trim())
 
+        // Hindi word order: SpeechNormalizer turns "instagram kholo" / "paytm khol do"
+        // into "<app> open", which the "open " prefix check below never matched — so
+        // Hinglish app commands fell through to the cloud. Resolve them locally instead:
+        // the executor fuzzy-matches the name against installed app labels.
+        cmd.endsWith(" open") && !cmd.startsWith("open ") -> {
+            val name = original.trim().split(Regex("\\s+")).dropLast(1).joinToString(" ").trim()
+            if (name.isNotBlank() && name.split(" ").size <= 4) {
+                AssistantCommand("open_app", name)
+            } else null
+        }
+
         cmd.startsWith("open ") -> AssistantCommand("open_app", original.substringAfter(" ").trim())
         cmd.startsWith("launch ") -> AssistantCommand("open_app", original.substringAfter(" ").trim())
         cmd.startsWith("start ") -> AssistantCommand("open_app", original.substringAfter(" ").trim())
