@@ -13,9 +13,38 @@ import java.util.concurrent.TimeUnit
 
 class GeminiClient(
     private val apiKey: String,
-    private val runtimeApiKeyProvider: () -> String = { "" }
+    private val runtimeApiKeyProvider: () -> String = { "" },
+    private val models: List<String> = DEFAULT_MODELS
 ) {
-    private fun resolvedApiKey(): String = runtimeApiKeyProvider().trim().ifEmpty { apiKey.trim() }
+    companion object {
+        /**
+         * Model IDs verified against ai.google.dev/gemini-api/docs/models.
+         *
+         * Do NOT put gemini-1.5-* or gemini-2.0-* back in this list: Google has shut
+         * both families down, so every request to them returns HTTP 404 even with a
+         * perfectly valid key. That 404 is what used to be spoken as "API error: 404".
+         *
+         * Order = fast/cheap first (voice replies need low latency), then a stable
+         * fallback, then a rolling alias that Google keeps pointed at a live Flash model.
+         */
+        val DEFAULT_MODELS = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-flash-latest",
+            "gemini-2.5-flash-lite"
+        )
+
+        private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    }
+
+    /** Handles the usual paste accidents: stray spaces, wrapping quotes, a "Bearer " prefix. */
+    private fun resolvedApiKey(): String =
+        runtimeApiKeyProvider().trim().ifEmpty { apiKey.trim() }
+            .removePrefix("Bearer ")
+            .trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .trim()
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -88,7 +117,11 @@ class GeminiClient(
             })
             put("contents", contentsArray)
             put("generationConfig", JSONObject().apply {
-                put("maxOutputTokens", 300)
+                // Generous cap: newer Flash models bill internal "thinking" tokens against
+                // this budget, and a 300 cap used to truncate the JSON mid-object, which
+                // then looked like a parse failure. This is a ceiling, not a target, so
+                // normal short replies are just as fast.
+                put("maxOutputTokens", 800)
             })
         }
 
@@ -96,41 +129,119 @@ class GeminiClient(
         if (key.isBlank()) {
             return@withContext AssistantCommand(
                 action = "reply",
-                message = "Gemini API key missing. Add it in settings or local.properties."
+                message = "I need a Gemini API key before I can think online. Add it in Settings, under Cloud API Keys."
             )
         }
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$key"
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("content-type", "application/json")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
+        var lastFailure = "nothing tried"
 
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                return@withContext AssistantCommand(
-                    action = "reply",
-                    message = "API error: ${response.code}"
-                )
+        for (model in models) {
+            val url = "$BASE_URL/$model:generateContent?key=$key"
+
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("content-type", "application/json")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val (code, raw) = client.newCall(request).execute().use { response ->
+                response.code to (response.body?.string().orEmpty())
             }
-            val raw = response.body?.string() ?: return@withContext fallback()
 
-            val text = JSONObject(raw)
-                .getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-                .trim()
-                .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            if (code == 200) {
+                val text = extractReplyText(raw)
+                if (text == null) {
+                    lastFailure = "$model returned an empty answer"
+                    continue
+                }
+                conversationHistory.add("assistant" to text)
+                pruneHistory()
+                return@withContext parseCommandJson(text)
+            }
 
-            conversationHistory.add("assistant" to text)
-            pruneHistory()
+            val reason = apiErrorMessage(raw)
+            lastFailure = "$model → HTTP $code"
 
-            parseCommandJson(text)
+            // A dead/unknown model ID answers 404 with a JSON error body. That is exactly
+            // what the old hardcoded gemini-1.5-flash did after Google shut it down, so
+            // move on to the next candidate instead of failing the whole command.
+            val modelUnavailable = code == 404 ||
+                (code == 400 && (reason.contains("not found", true) || reason.contains("not supported", true)))
+            if (modelUnavailable) {
+                // Google's edge answers a malformed key with a bare 404 and NO JSON body
+                // (verified: malformed key -> 404/empty, well-formed wrong key -> 400
+                // API_KEY_INVALID, shut-down model -> 404 with a real JSON error body).
+                // So a 404 with no API error object is a key problem, not a model problem:
+                // don't waste four requests walking the whole model list.
+                if (code == 404 && reason.isBlank()) {
+                    return@withContext AssistantCommand(
+                        action = "reply",
+                        message = "That Gemini key got rejected before the model was even checked — " +
+                            "it doesn't look like a complete AI Studio key. Copy it again from aistudio.google.com " +
+                            "(it starts with AIza) and paste it in Settings."
+                    )
+                }
+                continue
+            }
+
+            // Key, quota and server faults are the same on every model — report now.
+            return@withContext AssistantCommand(
+                action = "reply",
+                message = describeFailure(code, reason, model)
+            )
         }
+
+        return@withContext AssistantCommand(
+            action = "reply",
+            message = "None of the Gemini models I know are live right now ($lastFailure). " +
+                "Your key is probably fine — the model list just needs refreshing."
+        )
+    }
+
+    private fun extractReplyText(raw: String): String? = try {
+        JSONObject(raw)
+            .getJSONArray("candidates")
+            .getJSONObject(0)
+            .getJSONObject("content")
+            .getJSONArray("parts")
+            .getJSONObject(0)
+            .getString("text")
+            .trim()
+            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Pulls Google's own `error.message` out of a failed response so the cause is visible.
+     * Returns empty when the body is not a Google API error (e.g. the bare 404 that the
+     * edge returns for a malformed key) — callers use that blankness as a signal.
+     */
+    private fun apiErrorMessage(raw: String): String = try {
+        JSONObject(raw)
+            .optJSONObject("error")
+            ?.optString("message").orEmpty()
+            .takeIf { it.isNotBlank() && it != "null" }
+            ?.take(200)
+            ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun describeFailure(code: Int, reason: String, model: String): String = when {
+        code == 400 || code == 401 || code == 403 -> {
+            val keyProblem = reason.contains("API key", true) ||
+                reason.contains("API_KEY_INVALID", true) ||
+                reason.contains("permission", true)
+            if (keyProblem) {
+                "Your Gemini key wasn't accepted ($code). Could you re-check it in Settings?"
+            } else {
+                "Gemini turned that request down ($code): ${reason.ifBlank { "bad request" }}"
+            }
+        }
+        code == 429 -> "Gemini is rate-limiting me right now ($code). Give it a moment, then ask again."
+        code in 500..599 -> "Gemini had a server hiccup ($code). Try again shortly."
+        else -> "Gemini rejected $model ($code): ${reason.ifBlank { "unknown error" }}"
     }
 
     private fun parseCommandJson(text: String): AssistantCommand {
@@ -176,8 +287,6 @@ class GeminiClient(
             steps = steps
         )
     }
-
-    private fun fallback() = AssistantCommand(action = "reply", message = "No response from server.")
 
     private fun pruneHistory(maxTurns: Int = 5) {
         if (conversationHistory.size > maxTurns * 2) {
