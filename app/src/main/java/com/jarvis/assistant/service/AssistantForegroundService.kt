@@ -111,6 +111,7 @@ class AssistantForegroundService : Service() {
         pcBridge = PcBridgeServer(this) { speech -> processSpeech(speech) }
         voiceAuth = com.jarvis.assistant.voice.VoiceAuthManager(this)
         porcupine = com.jarvis.assistant.voice.PorcupineWakeWord(this)
+        openWake = com.jarvis.assistant.voice.OpenWakeWordEngine(this)
         offlineBrain = OfflineBrain(this, executor) { turnOn ->
             if (turnOn) pcBridge.start() else pcBridge.stop()
         }
@@ -163,9 +164,48 @@ class AssistantForegroundService : Service() {
         releaseAllMics()
         try { Thread.sleep(200) } catch (_: Exception) {}
 
-        // STT-only wake (OpenWake/Porcupine skipped until stable on device)
-        android.util.Log.w("JarvisService", "Using STT continuous wake — say Hey Jarvis")
+        // Maya-style on-device cascade: Porcupine (if key) -> OpenWakeWord (onnx, no key)
+        // -> STT continuous fallback (beep-prone, battery heavy — last resort).
+        if (startPorcupineWake()) return
+        if (startOpenWakeWordWake()) return
+        android.util.Log.w("JarvisService", "On-device wake unavailable — STT continuous wake — say Hey Jarvis")
         startSttWakeFallback()
+    }
+
+    /** Picovoice Porcupine wake ("Jarvis") — only when PICOVOICE_ACCESS_KEY is set. */
+    private fun startPorcupineWake(): Boolean {
+        if (!porcupine.isAvailable) return false
+        return try {
+            porcupine.start(onWake = {
+                mainHandler.post {
+                    releaseAllMics()
+                    startListeningCycle()
+                }
+            }, onError = { err ->
+                android.util.Log.w("JarvisService", "Porcupine error: $err")
+            })
+        } catch (e: Exception) {
+            android.util.Log.e("JarvisService", "Porcupine start failed: ${e.message}")
+            false
+        }
+    }
+
+    /** OpenWakeWord on-device wake ("Hey Jarvis") — bundled hey_jarvis.onnx, no API key. */
+    private fun startOpenWakeWordWake(): Boolean {
+        val engine = openWake ?: return false
+        return try {
+            val started = engine.start(onWake = {
+                mainHandler.post {
+                    releaseAllMics()
+                    startListeningCycle()
+                }
+            })
+            if (started) android.util.Log.i("JarvisService", "OpenWakeWord listening — say Hey Jarvis")
+            started
+        } catch (e: Exception) {
+            android.util.Log.e("JarvisService", "OpenWakeWord start failed: ${e.message}")
+            false
+        }
     }
 
     private fun startSttWakeFallback() {
