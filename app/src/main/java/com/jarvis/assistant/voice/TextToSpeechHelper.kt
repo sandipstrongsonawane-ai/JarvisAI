@@ -68,10 +68,7 @@ class TextToSpeechHelper(context: Context) {
 
     /** Fire-and-forget (used for proactive alerts). */
     fun speak(text: String) {
-        if (isSpeaking.getAndSet(true)) return
-        scope.launch {
-            try { speakAwait(text) } finally { isSpeaking.set(false) }
-        }
+        scope.launch { speakAwaitInternalSafe(text) }
     }
 
     /**
@@ -79,6 +76,22 @@ class TextToSpeechHelper(context: Context) {
      * This prevents the mic from opening while Jarvis is still talking.
      */
     suspend fun speakAwait(text: String) {
+        speakAwaitInternalSafe(text)
+    }
+
+    private suspend fun speakAwaitInternalSafe(text: String) {
+        // Serialize speech to avoid overlap, but never drop replies.
+        while (!isSpeaking.compareAndSet(false, true)) {
+            kotlinx.coroutines.delay(80)
+        }
+        try {
+            speakAwaitInternal(text)
+        } finally {
+            isSpeaking.set(false)
+        }
+    }
+
+    private suspend fun speakAwaitInternal(text: String) {
         val cleaned = text
             .replace("...", ", ")
             .replace(" — ", ", ")

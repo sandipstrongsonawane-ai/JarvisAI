@@ -24,7 +24,7 @@ class SettingsManager(context: Context) {
      * Defaults to true: setting a key used to leave this off, so the app stayed on the
      * robotic system voice and looked broken. Without a key nothing is attempted anyway.
      */
-    fun getPreferCloudVoice(): Boolean = prefs.getBoolean("prefer_cloud_voice", false)
+    fun getPreferCloudVoice(): Boolean = prefs.getBoolean("prefer_cloud_voice", true)
     fun setPreferCloudVoice(enabled: Boolean) =
         prefs.edit().putBoolean("prefer_cloud_voice", enabled).apply()
 
@@ -92,7 +92,7 @@ class SettingsManager(context: Context) {
         prefs.edit().putBoolean("stt_continuous_wake_v2", enabled).apply()
 
     /** Auto follow-up listen after reply (can cause repeated beeps on some devices). */
-    fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", true)
+    fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", false)
     fun setAutoFollowUpListen(enabled: Boolean) =
         prefs.edit().putBoolean("auto_follow_up_listen_v1", enabled).apply()
 

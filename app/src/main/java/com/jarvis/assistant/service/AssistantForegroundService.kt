@@ -567,7 +567,7 @@ class AssistantForegroundService : Service() {
             }
         }
 
-
+        beginStt(false)
     }
 
 
