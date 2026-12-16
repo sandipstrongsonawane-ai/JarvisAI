@@ -213,7 +213,18 @@ class PiperTtsEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "PiperTTS"
+        
+        // Voice options - change MODEL_ONNX/MODEL_JSON to switch voices
+        // English (default):
         const val MODEL_ONNX = "en_GB-northern_english_male-medium.onnx"
         const val MODEL_JSON = "en_GB-northern_english_male-medium.onnx.json"
+        
+        // Indian Hindi voices (uncomment to use):
+        // const val MODEL_ONNX = "hi_IN-cafe_speaker-medium.onnx"
+        // const val MODEL_JSON = "hi_IN-cafe_speaker-medium.onnx.json"
+        
+        // Indian English:
+        // const val MODEL_ONNX = "en_India-mr_male-medium.onnx"
+        // const val MODEL_JSON = "en_India-mr_male-medium.onnx.json"
     }
 }

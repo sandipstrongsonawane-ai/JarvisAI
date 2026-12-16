@@ -102,37 +102,25 @@ class TextToSpeechHelper(context: Context) {
         // Open the barge-in window while Jarvis speaks (Maya-style interrupt).
         startBargeInWindow()
 
-        // 1. Gemini TTS first (user choice) — uses the same Gemini key/brain.
-        if (geminiTts.isConfigured) {
+        // FAST PATH (Piper TTS first for instant offline voice):
+        // Use Piper immediately for fastest response (free, offline, no network delay)
+        if (piper.isReady) {
             val ok = try {
-                geminiTts.speak(cleaned)
+                piper.stop()
+                piper.speak(cleaned)
             } catch (e: Exception) {
-                Log.e(TAG, "Gemini TTS error: ${e.message}")
+                Log.w(TAG, "Piper failed: ${e.message}")
                 false
             }
             if (ok) {
                 bargeIn.stop()
-                Log.i(TAG, "Spoke via Gemini TTS")
+                Log.i(TAG, "Spoke via Piper (fast offline)")
                 return
             }
-            Log.w(TAG, "Gemini TTS failed (${geminiTts.lastError}) — trying fallbacks")
-            // 2. ElevenLabs only if explicitly enabled.
-            if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
-                val elOk = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
-                if (elOk) {
-                    bargeIn.stop()
-                    Log.i(TAG, "Spoke via ElevenLabs")
-                    delayFor(cleaned)
-                    return
-                }
-            }
-            speakLocal(cleaned)
-            bargeIn.stop()
-            delayFor(cleaned)
-            return
+            Log.w(TAG, "Piper speak failed — trying cloud")
         }
 
-        // No Gemini key: ElevenLabs if enabled, else local.
+        // Cloud TTS (ElevenLabs) - premium voice, needs internet
         if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
             val ok = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
             if (ok) {
@@ -143,8 +131,8 @@ class TextToSpeechHelper(context: Context) {
             }
         }
 
-        // 3. Local engines (Piper → Android TTS)
-        speakLocal(cleaned)
+        // Fallback: Android native TTS
+        speakAndroid(cleaned)
         bargeIn.stop()
         delayFor(cleaned)
     }
@@ -204,22 +192,29 @@ class TextToSpeechHelper(context: Context) {
     private fun configureAndroidVoice() {
         val tts = androidTts ?: return
         try {
-            // Prefer UK English male-ish system voice when available
-            tts.language = Locale.UK
+            // Prefer Indian/Hindi voice when available, fallback to UK English
             val voices = try { tts.voices } catch (_: Exception) { null }
-            if (voices != null) {
-                val male = voices.firstOrNull { v ->
-                    val n = v.name.lowercase()
-                    (n.contains("male") || n.contains("gb") || n.contains("uk")) &&
-                        !n.contains("female") &&
-                        v.locale.language == "en"
-                } ?: voices.firstOrNull {
-                    it.locale.language == "en" && !it.name.lowercase().contains("female")
-                }
-                if (male != null) tts.voice = male
+            
+            // Try Hindi/Indian first
+            val hindi = voices?.firstOrNull { v ->
+                v.locale.language == "hi" || 
+                (v.locale.country == "IN" && v.locale.language == "en")
             }
-            val speed = settings.getVoiceSpeed().coerceIn(0.7f, 1.4f)
-            val pitch = settings.getVoicePitch().coerceIn(0.8f, 1.2f)
+            
+            val targetVoice = hindi ?: voices?.firstOrNull { v ->
+                val n = v.name.lowercase()
+                (n.contains("male") || n.contains("gb") || n.contains("uk")) &&
+                    !n.contains("female") &&
+                    v.locale.language == "en"
+            } ?: voices?.firstOrNull {
+                it.locale.language == "en" && !it.name.lowercase().contains("female")
+            }
+            
+            if (targetVoice != null) tts.voice = targetVoice
+            
+            // Set speech rate and pitch for natural Indian Hindi delivery
+            val speed = settings.getVoiceSpeed().coerceIn(0.9f, 1.3f)  // Slower is better for Hindi
+            val pitch = settings.getVoicePitch().coerceIn(0.9f, 1.1f)  // Natural pitch
             tts.setSpeechRate(speed)
             tts.setPitch(pitch)
         } catch (e: Exception) {
