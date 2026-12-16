@@ -39,7 +39,7 @@ class CommandExecutor(private val context: Context) {
             return com.jarvis.assistant.executor.RiskConfirmGate.hold(cmd)
         }
 
-        return when (ActionType.fromKey(cmd.action)) {
+        val out = when (ActionType.fromKey(cmd.action)) {
             ActionType.OPEN_APP -> openApp(cmd.target)
             ActionType.CLOSE_APP -> closeApp(cmd.target)
             ActionType.CLEAR_RECENTS -> clearRecents()
@@ -116,6 +116,21 @@ class CommandExecutor(private val context: Context) {
             ActionType.REPLY -> cmd.message ?: ""
             ActionType.PC_CONNECT -> "PC connect is handled by the assistant service, not here."
             ActionType.UNKNOWN -> "Maaf karo, ye samajh nahi aaya."
+        }
+        // Auto-learn: every executed command trains habit tracking (on device only).
+        try { recordForAutoLearn(cmd) } catch (_: Exception) {}
+        return out
+    }
+
+    /** Feeds executed commands into AutoLearnEngine so habits build up silently over time. */
+    private fun recordForAutoLearn(cmd: AssistantCommand) {
+        val learn = com.jarvis.assistant.util.AutoLearnEngine(context)
+        when (cmd.action) {
+            "open_app" -> cmd.target?.let { learn.recordAppUsage(it, it) }
+            "call", "whatsapp_call" -> cmd.target?.let { learn.recordCallOrSMS(it, "call") }
+            "send_sms", "whatsapp_message", "telegram_message" ->
+                cmd.target?.let { learn.recordCallOrSMS(it, "sms") }
+            "set_alarm" -> cmd.target?.let { learn.recordAlarm(it) }
         }
     }
 

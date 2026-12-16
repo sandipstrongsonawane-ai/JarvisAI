@@ -66,10 +66,41 @@ class AssistantForegroundService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main)
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var proactive: com.jarvis.assistant.util.ProactiveAlertManager? = null
+    private var lastLearnSuggestMs = 0L
     private val proactiveTick = object : Runnable {
         override fun run() {
             proactive?.tick()
+            maybeSpeakLearnedSuggestion()
             mainHandler.postDelayed(this, 5 * 60_000L)
+        }
+    }
+
+    /**
+     * AutoLearn suggestion — every ~6h, if a learned habit matches the current
+     * hour/day ("you usually open Instagram at 9 AM"), Gemini phrases it as one
+     * warm Hindi line and Jarvis says it. Silent when offline / asleep / no data.
+     */
+    private fun maybeSpeakLearnedSuggestion() {
+        val sm = com.jarvis.assistant.util.SettingsManager(this)
+        if (sm.getAsleep() || !sm.getProactiveAlertsEnabled()) return
+        val now = System.currentTimeMillis()
+        if (now - lastLearnSuggestMs < 6 * 60 * 60 * 1000L) return
+        val suggestion = try {
+            com.jarvis.assistant.util.AutoLearnEngine(this).suggestBasedOnLearning()
+        } catch (_: Exception) { null } ?: return
+        lastLearnSuggestMs = now
+        scope.launch {
+            val line = try {
+                gemini.quickSituationalReply(
+                    "A learned habit of the user just matched the current time: \"$suggestion\". " +
+                    "Gently offer it as a suggestion in natural spoken Hindi, max 12 words, " +
+                    "like a caring friend. No 'sir', no urgency."
+                )
+            } catch (_: Exception) { null }
+            val text = line?.takeIf { it.isNotBlank() } ?: return@launch
+            if (!com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService).getAsleep()) {
+                try { tts.speak(text) } catch (_: Exception) {}
+            }
         }
     }
 
@@ -570,9 +601,23 @@ class AssistantForegroundService : Service() {
             val call = com.jarvis.assistant.notifications.JarvisNotificationListener.lastCallSummary()
             "\nRECENT NOTIFICATIONS:\n$recent\nLAST CALL: $call"
         } catch (_: Exception) { "" }
+        val learnCtx = try {
+            val al = com.jarvis.assistant.util.AutoLearnEngine(this)
+            val apps = al.getTopApps(3).joinToString(", ") { "${it.first} (${it.second}x)" }
+            val contacts = al.getTopContacts(2).joinToString(", ") { it.first }
+            val insight = al.suggestBasedOnLearning()
+            buildString {
+                append("\nLEARNED HABITS (real usage, on device): ")
+                if (apps.isNotBlank()) append("Top apps: $apps. ")
+                if (contacts.isNotBlank()) append("Frequent contacts: $contacts. ")
+                if (!insight.isNullOrBlank()) append("Current pattern insight: $insight. ")
+                append("Use these to personalize and proactively offer help when natural.")
+            }
+        } catch (_: Exception) { "" }
         return buildString {
             append(mem)
             append(notifCtx)
+            append(learnCtx)
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
             append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. " +

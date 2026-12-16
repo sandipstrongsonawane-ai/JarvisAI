@@ -36,9 +36,9 @@ class BriefingHelper(private val context: Context) {
         securityLine()?.let { parts += it }
 
         if (parts.size <= 1) {
-            parts += "All systems nominal. No major updates on the board."
+            parts += "Sab shaant hai — koi urgent update nahi."
         } else {
-            parts += "Ready for your orders."
+            parts += "Bolo, aage kya karna hai?"
         }
 
         Briefing(text = parts.joinToString(" "), parts = parts)
@@ -50,9 +50,9 @@ class BriefingHelper(private val context: Context) {
         } catch (_: Exception) {
             try {
                 val n = SettingsManager(context).getUserName().trim()
-                if (n.isBlank() || n.equals("User", true)) "sir" else n
+                if (n.isBlank() || n.equals("User", true)) "friend" else n
             } catch (_: Exception) {
-                "sir"
+                "friend"
             }
         }
 

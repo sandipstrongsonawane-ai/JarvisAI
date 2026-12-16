@@ -693,9 +693,8 @@ class OfflineBrain(
                 return onPcConnectToggle?.invoke(command.target == "on")
                     ?: "PC connect isn't available right now."
             }
-            val result = executor.execute(command)
-            recordForAutoLearn(command)
-            return result
+            // CommandExecutor records into AutoLearn centrally now (cloud + offline).
+            return executor.execute(command)
         }
 
 
@@ -804,16 +803,6 @@ class OfflineBrain(
         }
 
         return null
-    }
-
-    /** Feeds executed device commands into AutoLearnEngine so habits build up silently over time. */
-    private fun recordForAutoLearn(command: AssistantCommand) {
-        when (command.action) {
-            "open_app" -> command.target?.let { autoLearn.recordAppUsage(it, it) }
-            "call" -> command.target?.let { autoLearn.recordCallOrSMS(it, "call") }
-            "send_sms" -> command.target?.let { autoLearn.recordCallOrSMS(it, "sms") }
-            "set_alarm" -> command.target?.let { autoLearn.recordAlarm(it) }
-        }
     }
 
     fun canHandleOffline(rawText: String): Boolean = handle(rawText) != null
