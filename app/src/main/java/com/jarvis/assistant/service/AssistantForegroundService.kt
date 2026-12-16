@@ -358,7 +358,7 @@ class AssistantForegroundService : Service() {
         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
     }
 
-    private fun resumeWakeSoon(delayMs: Long = 1800L) {
+    private fun resumeWakeSoon(delayMs: Long = 800L) {
         mainHandler.postDelayed({
             try {
                 forceReleaseCommandMic()
@@ -374,7 +374,7 @@ class AssistantForegroundService : Service() {
                     } catch (e: Exception) {
                         android.util.Log.w("JarvisService", "resume wake: " + e.message)
                     }
-                }, 350L)
+                }, 150L)  // Reduced for faster response
             } catch (e: Exception) {
                 android.util.Log.w("JarvisService", "resume wake: " + e.message)
             }
@@ -626,9 +626,9 @@ class AssistantForegroundService : Service() {
                     startFollowUpListen()
                 } else {
                     val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                    if (wakeOn) resumeWakeSoon(1200L)
+                    if (wakeOn) resumeWakeSoon(300L)  // Faster resume for better responsiveness
                 }
-            }, 600L)
+            }, 200L)  // Reduced delay after speaking
         }
     }
 
