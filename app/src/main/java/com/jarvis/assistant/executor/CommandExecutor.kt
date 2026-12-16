@@ -428,6 +428,18 @@ class CommandExecutor(private val context: Context) {
             }
             return "Can't launch $appName."
         }
+        
+        // YouTube fallback: open via browser search
+        if (q == "youtube") {
+            try {
+                val ytIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(ytIntent)
+                return "YouTube browser me khol rahi hoon."
+            } catch (_: Exception) {}
+        }
+        
         return "$appName installed nahi mila."
     }
 
