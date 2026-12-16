@@ -113,6 +113,10 @@ class SettingsManager(context: Context) {
 
     /** Voice personality: friend (default) / girlfriend / professional / funny. */
     fun getPersona(): String = prefs.getString("persona_v1", "friend") ?: "friend"
+
+    /** Gemini TTS voice name (Aoede, Kore, Leda...). Blank = auto from persona. */
+    fun getGeminiTtsVoice(): String = prefs.getString("gemini_tts_voice", "") ?: ""
+    fun setGeminiTtsVoice(v: String) = prefs.edit().putString("gemini_tts_voice", v).apply()
     fun setPersona(p: String) = prefs.edit().putString("persona_v1", p).apply()
 
     /** Charging ritual: offer night DND when the charger is plugged in. */

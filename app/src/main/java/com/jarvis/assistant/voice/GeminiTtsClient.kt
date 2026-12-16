@@ -55,11 +55,16 @@ class GeminiTtsClient(private val context: Context) {
      * Persona-matched voice. Girlfriend -> Sulafat (warm, soft, close-sounding),
      * friend -> Aoede (breezy), professional -> Kore (firm), funny -> Puck (upbeat).
      */
-    private fun voiceName(): String = when (settings.getPersona()) {
-        "professional" -> "Kore"
-        "funny" -> "Puck"
-        "girlfriend" -> "Sulafat"
-        else -> "Aoede"
+    private fun voiceName(): String {
+        // User-picked voice always wins; otherwise match the persona.
+        val custom = settings.getGeminiTtsVoice().trim()
+        if (custom.isNotEmpty()) return custom
+        return when (settings.getPersona()) {
+            "professional" -> "Kore"
+            "funny" -> "Puck"
+            "girlfriend" -> "Sulafat"
+            else -> "Aoede"
+        }
     }
 
     /** Spoken delivery hint, so the voice matches the chosen persona. */
@@ -533,20 +538,17 @@ class GeminiTtsClient(private val context: Context) {
          * Returns null when the text is clearly some other language, so Gemini's
          * auto-detection stays in charge.
          */
-        private val HINGLISH_MARKERS = setOf(
-            "kya", "hai", "nahi", "nahi", "kaise", "kaisa", "tum", "aap", "mujhe", "bolo",
-            "chalo", "karo", "kar", "raha", "rahi", "theek", "accha", "acha", "bhai", "aaj",
-            "kal", "dhanyawad", "shukriya", "ho", "hoga", "kiya", "kiye", "bhej", "padho",
-            "bol", "suno", "yaar", "dost", "kisne", "kiska", "kab", "kyun", "kaise"
-        )
-
         fun languageFor(text: String): String? {
             if (text.any { it in '\u0900'..'\u097F' }) return "hi-IN" // Devanagari -> Hindi (India)
-            val words = text.lowercase()
-                .split(Regex("[^a-z]+"))
-                .filter { it.length > 1 }
-            if (words.size >= 2 && words.count { it in HINGLISH_MARKERS } >= 2) return "hi-IN"
-            return null
+            // Other scripts: Gemini's own detection knows them better.
+            if (text.any { it in '\u0400'..'\u04FF' } ||
+                text.any { it in '\u0600'..'\u06FF' } ||
+                text.any { it in '\u4E00'..'\u9FFF' } ||
+                text.any { it in '\u3040'..'\u30FF' }
+            ) return null
+            // This app's users are Indian and Gemini's default for Latin text is an
+            // American accent. hi-IN keeps English/Hinglish words naturally Indian.
+            return "hi-IN"
         }
     }
 }

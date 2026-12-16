@@ -374,6 +374,33 @@ class SettingsActivity : AppCompatActivity() {
                 toast("Male voice selected.")
             })
 
+            addView(bodyText("Gemini TTS voice (jo bolti hai) — apne hisaab se chuno aur test karo"))
+            val geminiVoiceChoices = listOf("", "Aoede", "Kore", "Leda", "Sulafat", "Achernar", "Zephyr", "Callirrhoe", "Puck")
+            var geminiVoiceIndex = geminiVoiceChoices.indexOf(settings.getGeminiTtsVoice()).let { if (it < 0) 0 else it }
+            fun geminiVoiceLabelText() = "Current: " +
+                geminiVoiceChoices[geminiVoiceIndex].ifBlank { "auto (persona ke hisaab se)" }
+            val geminiVoiceLabel = bodyText(geminiVoiceLabelText())
+            addView(geminiVoiceLabel)
+            addView(hudButton("NEXT GEMINI VOICE") {
+                geminiVoiceIndex = (geminiVoiceIndex + 1) % geminiVoiceChoices.size
+                settings.setGeminiTtsVoice(geminiVoiceChoices[geminiVoiceIndex])
+                geminiVoiceLabel.text = geminiVoiceLabelText()
+                toast("Gemini voice: " + geminiVoiceChoices[geminiVoiceIndex].ifBlank { "auto" })
+            })
+            addView(hudButton("TEST GEMINI VOICE") {
+                val key = settings.getGeminiApiKey().ifBlank { com.jarvis.assistant.BuildConfig.GEMINI_API_KEY }
+                if (key.isBlank()) {
+                    toast("Pehle Gemini key save karo.")
+                    return@hudButton
+                }
+                toast("Generating voice sample...")
+                scope.launch {
+                    val sample = com.jarvis.assistant.voice.GeminiTtsClient(this@SettingsActivity)
+                    val ok = sample.speak("Haan bolo, main Jarvis hoon. Aaj mausam accha hai, kya karna hai?")
+                    if (!ok) toast(sample.lastError ?: "Voice test failed.")
+                }
+            })
+
             addView(hudButton("TEST ELEVENLABS VOICE") {
                 val el = com.jarvis.assistant.voice.ElevenLabsTtsClient(this@SettingsActivity)
                 if (!el.isConfigured) {
