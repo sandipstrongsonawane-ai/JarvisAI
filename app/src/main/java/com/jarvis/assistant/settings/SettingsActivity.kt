@@ -307,17 +307,24 @@ class SettingsActivity : AppCompatActivity() {
                 if (k.isBlank()) {
                     toast("Key khaali hai — Gemini key daalo.")
                 } else {
+                    // Key milte hi assistant ko hamesha-sunne wale mode me daalo:
+                    // wake word + background listen + follow-up conversation.
+                    settings.setWakeWordEnabled(true)
+                    settings.setBackgroundListen(true)
+                    settings.setAutoFollowUpListen(true)
                     toast("Gemini connect ho gaya. Main ready hoon 💙")
-                    try { startForegroundService(Intent(this@SettingsActivity, com.jarvis.assistant.service.AssistantForegroundService::class.java)) } catch (_: Exception) {}
-                    // Speak a friendly confirmation in Gemini voice.
-                    Thread {
-                        try {
-                            val t = com.jarvis.assistant.voice.GeminiTtsClient(this@SettingsActivity)
-                            kotlinx.coroutines.runBlocking { t.speak("Hey, main aa gayi. Ab batao, kya karna hai?") }
-                        } catch (_: Exception) {}
-                    }.start()
-                    // After key, guide through remaining permissions.
-                    startActivity(Intent(this@SettingsActivity, com.jarvis.assistant.ui.SetupGuideActivity::class.java))
+                    try {
+                        startForegroundService(
+                            Intent(this@SettingsActivity, com.jarvis.assistant.service.AssistantForegroundService::class.java)
+                                .setAction(com.jarvis.assistant.service.AssistantForegroundService.ACTION_ONBOARD_START)
+                        )
+                    } catch (_: Exception) {}
+                    // Guide silent kholo: bolna/sunna service khud karegi, warna do TTS
+                    // instances ek saath bolte hain aur awaaz overlap hoti hai.
+                    startActivity(
+                        Intent(this@SettingsActivity, com.jarvis.assistant.ui.SetupGuideActivity::class.java)
+                            .putExtra("silent", true)
+                    )
                 }
             })
             if (focusGemini) {

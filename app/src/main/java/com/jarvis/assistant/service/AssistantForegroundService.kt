@@ -124,6 +124,9 @@ class AssistantForegroundService : Service() {
     companion object {
         const val CHANNEL_ID = "jarvis_channel"
         const val NOTIF_ID = 101
+
+        /** First run after the Gemini key is saved: greet once, then open the mic. */
+        const val ACTION_ONBOARD_START = "com.jarvis.assistant.action.ONBOARD_START"
     }
 
     override fun onCreate() {
@@ -234,6 +237,8 @@ class AssistantForegroundService : Service() {
         val action = intent?.action
         if (action == com.jarvis.assistant.widget.JarvisWidgetActionReceiver.ACTION_START_LISTENING) {
             startListeningCycle()
+        } else if (action == ACTION_ONBOARD_START) {
+            scope.launch { startOnboarding() }
         }
         return START_STICKY
     }
@@ -412,14 +417,16 @@ class AssistantForegroundService : Service() {
                         val s = speech.trim()
                         val cancel = s.equals("stop", true) || s.equals("cancel", true) ||
                             s.equals("never mind", true) || s.equals("nevermind", true) ||
-                            s.equals("bas", true) || s.equals("cancel karo", true)
+                            s.equals("bas", true) || s.equals("cancel karo", true) ||
+                            s.equals("chup", true) || s.equals("so jao", true) ||
+                            s.equals("band karo", true) || s.equals("band ho jao", true)
                         if (s.isNotBlank() && !cancel) {
                             handleUserSpeech(s)
                         } else {
                             try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                             try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                             listener?.onStateChanged(BrainState.IDLE)
-                            val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                            val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                             if (wakeOn) resumeWakeSoon(600L)
                         }
                     },
@@ -440,6 +447,32 @@ class AssistantForegroundService : Service() {
                 if (wakeOn) resumeWakeSoon(600L)
             }
         }, 350L)
+    }
+
+    /**
+     * Runs once, right after the Gemini key is saved: one warm greeting, then the mic
+     * opens so the user can talk. Later wake-ups stay quiet (no repeated prompt).
+     */
+    private suspend fun startOnboarding() {
+        try { SettingsManager(this).setAsleep(false) } catch (_: Exception) {}
+        try {
+            tts.speakAwait(
+                "Hey, main Jarvis hoon. Key lag gayi, ab main hamesha sunungi. " +
+                    "Setup ke liye jo permissions missing hain wo screen par hain. " +
+                    "Bolo, kya karna hai?"
+            )
+        } catch (_: Exception) {}
+        kotlinx.coroutines.delay(300)
+        val mic = try {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) { false }
+        if (mic) {
+            startListeningCycle()
+        } else {
+            android.util.Log.i("JarvisService", "Onboarding: mic permission missing — guide handles it")
+        }
     }
 
     fun startListeningCycle() {

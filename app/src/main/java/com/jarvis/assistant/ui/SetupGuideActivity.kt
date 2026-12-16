@@ -60,15 +60,21 @@ class SetupGuideActivity : AppCompatActivity() {
         col.addView(Button(this).apply {
             text = "Done — Jarvis start karo"
             setOnClickListener {
-                try { startForegroundService(Intent(this@SetupGuideActivity, AssistantForegroundService::class.java)) } catch (_: Exception) {}
-                speak("Setup check ho gaya. Ab mujhe bulao, main ready hoon.")
+                try {
+                    startForegroundService(
+                        Intent(this@SetupGuideActivity, AssistantForegroundService::class.java)
+                            .setAction(com.jarvis.assistant.widget.JarvisWidgetActionReceiver.ACTION_START_LISTENING)
+                    )
+                } catch (_: Exception) {}
                 finish()
             }
         })
 
         setContentView(root)
         renderPerms()
-        speakSetupIntro()
+        // Key-save flow already speaks through the service — stay silent here so
+        // two TTS instances never talk over each other.
+        if (!intent.getBooleanExtra("silent", false)) speakSetupIntro()
     }
 
     override fun onResume() {
