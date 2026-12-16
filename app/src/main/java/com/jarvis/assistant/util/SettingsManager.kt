@@ -74,19 +74,23 @@ class SettingsManager(context: Context) {
 
     // Background wake-word listening (must stay INSIDE the class)
     
-    /** On-device / wake-word master switch (OpenWakeWord / Porcupine). */
-    fun getWakeWordEnabled(): Boolean = prefs.getBoolean("wake_word", true)
-    fun setWakeWordEnabled(v: Boolean) = prefs.edit().putBoolean("wake_word", v).apply()
+    /** Wake-word master switch. Default OFF to avoid accidental mic/beep loops. */
+    fun getWakeWordEnabled(): Boolean = prefs.getBoolean("wake_word_enabled_v2", false)
+    fun setWakeWordEnabled(v: Boolean) = prefs.edit().putBoolean("wake_word_enabled_v2", v).apply()
 
-    fun getBackgroundListen(): Boolean = prefs.getBoolean("background_listen", true)
-    
-    /** Google STT continuous "hey jarvis" — higher battery; off by default. */
-    fun getSttContinuousWake(): Boolean = prefs.getBoolean("stt_continuous_wake", true)
-    fun setSttContinuousWake(enabled: Boolean) =
-        prefs.edit().putBoolean("stt_continuous_wake", enabled).apply()
-
+    fun getBackgroundListen(): Boolean = prefs.getBoolean("background_listen_v2", false)
     fun setBackgroundListen(enabled: Boolean) =
-        prefs.edit().putBoolean("background_listen", enabled).apply()
+        prefs.edit().putBoolean("background_listen_v2", enabled).apply()
+
+    /** Google STT continuous "hey jarvis" — higher battery/beep loop risk; off by default. */
+    fun getSttContinuousWake(): Boolean = prefs.getBoolean("stt_continuous_wake_v2", false)
+    fun setSttContinuousWake(enabled: Boolean) =
+        prefs.edit().putBoolean("stt_continuous_wake_v2", enabled).apply()
+
+    /** Auto follow-up listen after reply (can cause repeated beeps on some devices). */
+    fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", false)
+    fun setAutoFollowUpListen(enabled: Boolean) =
+        prefs.edit().putBoolean("auto_follow_up_listen_v1", enabled).apply()
 
     fun getActiveSuitId(): String = prefs.getString("active_suit_id", "mark_1") ?: "mark_1"
     fun setActiveSuitId(id: String) = prefs.edit().putString("active_suit_id", id).apply()

@@ -127,10 +127,15 @@ class AssistantForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIF_ID, buildNotification("J.A.R.V.I.S. online — say Hey Jarvis"))
-        // Siri-style: on-device KWS only (not continuous Google STT).
-        try { stt.stopContinuous() } catch (_: Exception) {}
-        startWakeWordListening()
+        val sm = com.jarvis.assistant.util.SettingsManager(this)
+        startForeground(NOTIF_ID, buildNotification("J.A.R.V.I.S. online — tap Listen or say Hey Jarvis"))
+        // Never auto-start continuous mic. Only arm wake when user explicitly enabled it.
+        releaseAllMics()
+        if (sm.getWakeWordEnabled() && sm.getBackgroundListen()) {
+            startWakeWordListening()
+        } else {
+            android.util.Log.i("JarvisService", "Wake listening disabled (no auto mic).")
+        }
         val action = intent?.action
         if (action == com.jarvis.assistant.widget.JarvisWidgetActionReceiver.ACTION_START_LISTENING) {
             startListeningCycle()
@@ -149,14 +154,13 @@ class AssistantForegroundService : Service() {
 
     private fun startWakeWordListening() {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
-        if (!sm.getBackgroundListen() && !sm.getWakeWordEnabled()) {
+        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen()) {
             android.util.Log.i("JarvisService", "Wake off in settings")
+            releaseAllMics()
             return
         }
         listenCycleRunning = false
-        try { stt.stopContinuous() } catch (_: Exception) {}
-        try { porcupine.stop() } catch (_: Exception) {}
-        try { openWake?.stop() } catch (_: Exception) {}
+        releaseAllMics()
         try { Thread.sleep(200) } catch (_: Exception) {}
 
         // STT-only wake (OpenWake/Porcupine skipped until stable on device)
@@ -166,32 +170,32 @@ class AssistantForegroundService : Service() {
 
     private fun startSttWakeFallback() {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
-        if (!sm.getBackgroundListen()) {
-            android.util.Log.i("JarvisService", "Background listen off — STT wake idle")
-            try { stt.stopContinuous() } catch (_: Exception) {}
+        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen() || !sm.getSttContinuousWake()) {
+            android.util.Log.i("JarvisService", "Background/STT wake off — no continuous mic")
+            releaseAllMics()
             return
         }
         android.util.Log.i("JarvisService", "STT continuous wake (Hey Jarvis)")
         try {
             stt.listenContinuous { trailing ->
                 mainHandler.post {
-                    try { stt.stopContinuous() } catch (_: Exception) {}
-                    try { porcupine.stop() } catch (_: Exception) {}
-                    try { openWake?.stop() } catch (_: Exception) {}
+                    releaseAllMics()
                     if (trailing.isNotBlank()) {
                         handleUserSpeech(trailing)
                     } else {
                         startListeningCycle()
                     }
                     mainHandler.postDelayed({
-                        if (com.jarvis.assistant.util.SettingsManager(this).getBackgroundListen()) {
+                        val s = com.jarvis.assistant.util.SettingsManager(this)
+                        if (s.getWakeWordEnabled() && s.getBackgroundListen() && s.getSttContinuousWake()) {
                             startWakeWordListening()
                         }
-                    }, 5_000L)
+                    }, 7_000L)
                 }
             }
         } catch (e: Exception) {
             android.util.Log.e("JarvisService", "STT wake failed: ${e.message}")
+            releaseAllMics()
         }
     }
 
@@ -220,9 +224,12 @@ class AssistantForegroundService : Service() {
     private fun resumeWakeSoon(delayMs: Long = 1800L) {
         mainHandler.postDelayed({
             try {
-                // Critical: Google STT must be fully stopped before OpenWakeWord takes AudioRecord
                 forceReleaseCommandMic()
-                // Small gap so AudioRecord is free
+                val sm = com.jarvis.assistant.util.SettingsManager(this)
+                if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen() || !sm.getSttContinuousWake()) {
+                    android.util.Log.i("JarvisService", "Wake re-arm skipped (disabled)")
+                    return@postDelayed
+                }
                 mainHandler.postDelayed({
                     try {
                         startWakeWordListening()
@@ -248,9 +255,13 @@ class AssistantForegroundService : Service() {
     private fun startFollowUpListen() {
         mainHandler.postDelayed({
             if (listenCycleRunning) return@postDelayed
-            try { openWake?.stop() } catch (_: Exception) {}
-            try { porcupine.stop() } catch (_: Exception) {}
-            try { stt.stopContinuous() } catch (_: Exception) {}
+            val sm = com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService)
+            if (!sm.getAutoFollowUpListen()) {
+                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                if (wakeOn) resumeWakeSoon(1200L)
+                return@postDelayed
+            }
+            releaseAllMics()
             listenCycleRunning = true
             lastListenCycleMs = System.currentTimeMillis()
             try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
@@ -260,7 +271,7 @@ class AssistantForegroundService : Service() {
                 stt.listenOnce(
                     onResult = { speech ->
                         listenCycleRunning = false
-                        try { stt.stopContinuous() } catch (_: Exception) {}
+                        releaseAllMics()
                         val s = speech.trim()
                         val cancel = s.equals("stop", true) || s.equals("cancel", true) ||
                             s.equals("never mind", true) || s.equals("nevermind", true) ||
@@ -271,21 +282,25 @@ class AssistantForegroundService : Service() {
                             try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                             try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                             listener?.onStateChanged(BrainState.IDLE)
-                            resumeWakeSoon(600L)
+                            val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                            if (wakeOn) resumeWakeSoon(600L)
                         }
                     },
                     onError = {
                         listenCycleRunning = false
-                        try { stt.stopContinuous() } catch (_: Exception) {}
+                        releaseAllMics()
                         try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                         listener?.onStateChanged(BrainState.IDLE)
-                        resumeWakeSoon(600L)
+                        val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                        if (wakeOn) resumeWakeSoon(600L)
                     }
                 )
             } catch (_: Exception) {
                 listenCycleRunning = false
-                resumeWakeSoon(600L)
+                releaseAllMics()
+                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                if (wakeOn) resumeWakeSoon(600L)
             }
         }, 2200L) // after reply TTS starts
     }
@@ -416,9 +431,15 @@ class AssistantForegroundService : Service() {
             }
             tts.speak(speechText)
             listener?.onStateChanged(BrainState.IDLE)
-            // Siri-level: after speaking, one follow-up listen (no second Hey Jarvis), then wake
+            // Optional follow-up listen (off by default to prevent repeated beep/listen loops).
             mainHandler.postDelayed({
-                if (!listenCycleRunning) startFollowUpListen()
+                val sm = SettingsManager(this@AssistantForegroundService)
+                if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
+                    startFollowUpListen()
+                } else {
+                    val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                    if (wakeOn) resumeWakeSoon(1200L)
+                }
             }, 2500L)
         }
     }

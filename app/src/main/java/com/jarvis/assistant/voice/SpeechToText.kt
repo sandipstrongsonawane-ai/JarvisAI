@@ -65,7 +65,7 @@ class SpeechToText(private val context: Context) {
 
             override fun onError(error: Int) {
                 Log.d("SpeechToText", "Recognizer error: $error")
-                restartContinuous(onWakeWordDetected)
+                restartContinuous(onWakeWordDetected, error)
             }
 
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -115,13 +115,39 @@ class SpeechToText(private val context: Context) {
         return heard.substring(idx + wake.length).trim().trimStart(',', '.', ' ')
     }
 
-    private fun restartContinuous(onWakeWordDetected: (String) -> Unit) {
-        recognizer?.destroy()
+    private fun restartContinuous(onWakeWordDetected: (String) -> Unit, error: Int = -1) {
+        try {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        } catch (_: Exception) {
+        }
         recognizer = null
         if (!isListeningContinuously) return
+
+        // Avoid beep/listen loops when recognizer is unavailable or permission/audio is broken.
+        val fatal = error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+            error == SpeechRecognizer.ERROR_AUDIO ||
+            error == SpeechRecognizer.ERROR_CLIENT
+        if (fatal) {
+            Log.w("SpeechToText", "Stopping continuous listen due to STT error=$error")
+            isListeningContinuously = false
+            return
+        }
+
+        val delayMs = when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 1200L
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+            SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> 1800L
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> 2500L
+            else -> 1500L
+        }
         mainHandler.postDelayed({
             if (isListeningContinuously) startContinuousSession(onWakeWordDetected)
-        }, 280)
+        }, delayMs)
     }
 
     fun stopContinuous() {
