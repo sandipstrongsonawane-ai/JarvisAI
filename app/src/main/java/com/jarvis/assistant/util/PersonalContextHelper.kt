@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Telephony
@@ -15,6 +16,58 @@ import androidx.core.content.ContextCompat
  * Siri-like personal context: SMS inbox search, photo library search, Gmail search intent.
  */
 class PersonalContextHelper(private val context: Context) {
+
+    fun searchCallLog(kind: String = "missed", limit: Int = 5): String {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return "Call log permission nahi hai. Settings se Jarvis ko Call log access do."
+        }
+        val selection = when (kind) {
+            "missed" -> "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE}"
+            "outgoing" -> "${CallLog.Calls.TYPE} = ${CallLog.Calls.OUTGOING_TYPE}"
+            "incoming" -> "${CallLog.Calls.TYPE} = ${CallLog.Calls.INCOMING_TYPE}"
+            else -> null
+        }
+        return try {
+            val rows = mutableListOf<String>()
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(
+                    CallLog.Calls.NUMBER,
+                    CallLog.Calls.CACHED_NAME,
+                    CallLog.Calls.DATE,
+                    CallLog.Calls.TYPE
+                ),
+                selection, null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { c ->
+                val iNum = c.getColumnIndex(CallLog.Calls.NUMBER)
+                val iName = c.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                var n = 0
+                while (c.moveToNext() && n < limit) {
+                    val num = if (iNum >= 0) c.getString(iNum) ?: "" else ""
+                    val name = if (iName >= 0) c.getString(iName) else null
+                    val who = name?.takeIf { it.isNotBlank() } ?: contactLabelFor(num) ?: num.takeLast(4)
+                    val dateMs = c.getLong(c.getColumnIndexOrThrow(CallLog.Calls.DATE))
+                    val ago = ((System.currentTimeMillis() - dateMs) / 60000L).toInt().coerceAtLeast(0)
+                    val whenText = if (ago < 1) "abhi" else if (ago < 60) "${ago}m pehle" else "${ago / 60}h pehle"
+                    rows += "$who ($whenText)"
+                    n++
+                }
+            }
+            val label = when (kind) {
+                "missed" -> "Missed calls"
+                "outgoing" -> "Outgoing calls"
+                "incoming" -> "Incoming calls"
+                else -> "Calls"
+            }
+            if (rows.isEmpty()) "$label: kuch nahi."
+            else "$label: " + rows.joinToString(", ")
+        } catch (e: SecurityException) {
+            "Call log permission denied."
+        } catch (e: Exception) {
+            "Couldn't read call log: ${e.message}"
+        }
+    }
 
     fun searchSms(query: String?): String {
         val q = query?.trim().orEmpty()

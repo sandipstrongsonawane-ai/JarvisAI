@@ -33,6 +33,9 @@ class IncomingCallAnnouncer(
                 else -> "an unknown number"
             }
             try {
+                com.jarvis.assistant.notifications.JarvisNotificationListener.noteCall(label, raw, "incoming")
+            } catch (_: Exception) {}
+            try {
                 ttsProvider()?.speak("Incoming call from $label.")
             } catch (_: Exception) {}
         }

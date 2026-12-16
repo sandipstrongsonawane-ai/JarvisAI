@@ -101,6 +101,11 @@ class SettingsManager(context: Context) {
     fun setBargeIn(enabled: Boolean) =
         prefs.edit().putBoolean("barge_in_v1", enabled).apply()
 
+    /** Announce incoming messages/calls by voice when a notification arrives (default on). */
+    fun getAnnounceNotifications(): Boolean = prefs.getBoolean("announce_notifications_v1", true)
+    fun setAnnounceNotifications(enabled: Boolean) =
+        prefs.edit().putBoolean("announce_notifications_v1", enabled).apply()
+
     /** Use Deepgram cloud ASR for command listening (needs Deepgram key; better Hinglish). */
     fun getUseDeepgramStt(): Boolean = prefs.getBoolean("use_deepgram_stt_v1", false)
     fun setUseDeepgramStt(enabled: Boolean) =

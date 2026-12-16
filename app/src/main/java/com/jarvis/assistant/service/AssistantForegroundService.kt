@@ -112,6 +112,22 @@ class AssistantForegroundService : Service() {
         }
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
+        // Announce incoming messages/calls when a notification arrives (voice-first).
+        com.jarvis.assistant.notifications.JarvisNotificationListener.onIncomingMessage =
+            { appLabel, from, body, _pkg ->
+                val sm = com.jarvis.assistant.util.SettingsManager(this)
+                if (sm.getAnnounceNotifications()) {
+                    val short = if (body.length > 140) body.take(140) + "…" else body
+                    val who = from.ifBlank { appLabel }
+                    val msg = "$appLabel pe $who ka message aaya: $short"
+                    // Don't interrupt active listening/command; queue as gentle speak.
+                    mainHandler.post {
+                        try {
+                            if (!listenCycleRunning) tts.speak(msg)
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
         executor = CommandExecutor(this)
         gemini = GeminiClient(
             apiKey = BuildConfig.GEMINI_API_KEY,

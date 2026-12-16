@@ -85,6 +85,16 @@ class SetupGuideActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 101)
         })
 
+        val sms = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+        statusBox.addView(card("Messages (SMS)", if (sms) "✅ Mil gaya" else "⚠️ Messages padhne/missed SMS ke liye", if (sms) null else "Allow SMS") {
+            requestPermissions(arrayOf(Manifest.permission.READ_SMS), 102)
+        })
+
+        val callLog = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+        statusBox.addView(card("Call log", if (callLog) "✅ Mil gaya" else "⚠️ Kisne call kiya, uske liye", if (callLog) null else "Allow call log") {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALL_LOG), 103)
+        })
+
         val notif = isNotificationListenerEnabled()
         statusBox.addView(card("Notification access", if (notif) "✅ Mil gaya" else "⚠️ Notifications padhne/control ke liye", if (notif) null else "Open settings") {
             try { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) } catch (_: Exception) { toast("Settings nahi khuli") }

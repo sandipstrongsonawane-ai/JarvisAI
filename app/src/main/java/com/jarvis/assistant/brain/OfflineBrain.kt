@@ -350,6 +350,58 @@ class OfflineBrain(
             return executor.execute(com.jarvis.assistant.model.AssistantCommand("read_screen"))
         }
 
+        // --- Notifications / calls / reply (voice) ---
+        val notifFilter = when {
+            "whatsapp" in cmd || "whats app" in cmd -> "whatsapp"
+            "telegram" in cmd -> "telegram"
+            "instagram" in cmd || "insta" in cmd -> "instagram"
+            "gmail" in cmd || "email" in cmd || "mail" in cmd -> "gmail"
+            "sms" in cmd || "text message" in cmd -> "sms"
+            else -> null
+        }
+        // "reply ... bol do" / "usko reply karo ..."
+        if (containsAny(cmd, "reply bol do", "reply kar do", "reply bhej do",
+                "reply send karo", "usko reply", "reply kardo", "jawab bhej do",
+                "message reply", "reply message")) {
+            val replyMsg = extractReplyMessage(text)
+            if (replyMsg.isBlank()) return "Reply mein kya bolna hai? Jaise bolo: reply bol do main aa raha hoon."
+            return com.jarvis.assistant.notifications.JarvisNotificationListener.replyToLast(replyMsg, notifFilter)
+        }
+        if (cmd.startsWith("reply ") && cmd.length > 10) {
+            val replyMsg = text.trim().removePrefix("reply").removePrefix("Reply").trim()
+            if (replyMsg.isNotBlank()) {
+                return com.jarvis.assistant.notifications.JarvisNotificationListener.replyToLast(replyMsg, notifFilter)
+            }
+        }
+        if (containsAny(cmd, "kisne message", "kisne msg", "kiska message", "who messaged",
+                "who texted", "kisne text kiya", "message kisne kiya", "kisne bheja", "kaun message")) {
+            return com.jarvis.assistant.notifications.JarvisNotificationListener.lastSender(notifFilter)
+        }
+        if (containsAny(cmd, "last message", "aakhri message", "pichla message",
+                "message padh", "message padho", "read message", "kya message aaya",
+                "kya msg aaya", "message kya hai", "kya likha hai")) {
+            return com.jarvis.assistant.notifications.JarvisNotificationListener.lastMessageSummary(notifFilter)
+        }
+        if (containsAny(cmd, "missed call", "missed calls", "kaun nahi utha", "nanswer call")) {
+            return com.jarvis.assistant.util.PersonalContextHelper(context).searchCallLog("missed")
+        }
+        if (containsAny(cmd, "outgoing call", "calling log", "kis ko call kiya")) {
+            return com.jarvis.assistant.util.PersonalContextHelper(context).searchCallLog("outgoing")
+        }
+        if (containsAny(cmd, "kisne call", "kiska call", "who called", "missed call",
+                "last call", "call kisne kiya", "kisne phone kiya")) {
+            val callLog = com.jarvis.assistant.util.PersonalContextHelper(context).searchCallLog("missed", 3)
+            if (!callLog.contains("permission") && !callLog.contains("kuch nahi")) {
+                return callLog
+            }
+            return com.jarvis.assistant.notifications.JarvisNotificationListener.lastCallSummary()
+        }
+        // "notification sunao" / read notifications aloud
+        if (containsAny(cmd, "notification sunao", "notifications sunao", "messages sunao",
+                "padh ke batao", "padh ke suna", "padke batao")) {
+            return com.jarvis.assistant.notifications.JarvisNotificationListener.summaryOrHelp(8, notifFilter)
+        }
+
         if (containsAny(cmd, "what did i miss from whatsapp", "whatsapp notifications",
                 "any whatsapp", "whatsapp pe kya", "missed whatsapp")) {
             return com.jarvis.assistant.notifications.JarvisNotificationListener.summaryOrHelp(8, "whatsapp")
@@ -1385,4 +1437,22 @@ class OfflineBrain(
     /** Whole-word match, so short words like "mute" don't false-positive inside "commute". */
     private fun containsWord(text: String, word: String) =
         Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(text)
+
+    private fun extractReplyMessage(text: String): String {
+        val t = text.trim()
+        val patterns = listOf(
+            Regex("(?i).*\\b(?:reply|jawab)\\s+(?:bol\\s*do|kar\\s*do|bhej\\s*do|kardo|send\\s*karo|likh\\s*do)\\s*(?:ki|ke|that)?\\s*(.+)"),
+            Regex("(?i).*\\busko\\s+(?:reply|jawab)\\s+(?:karo|kar\\s*do|bhej\\s*do)\\s*(?:ki|ke|that)?\\s*(.+)"),
+            Regex("(?i)^\\s*reply\\s+(?:to\\s+\\S+\\s+)?(.+)")
+        )
+        for (p in patterns) {
+            val m = p.find(t)
+            if (m != null) {
+                val msg = m.groupValues[1].trim().trim('"', '\'')
+                if (msg.isNotBlank()) return msg
+            }
+        }
+        val cleaned = t.replace(Regex("(?i)^(?:please\\s+)?(?:usko\\s+)?(?:reply|jawab)\\s*(?:bol\\s*do|kar\\s*do|bhej\\s*do|kardo|send\\s*karo)?\\s*(?:ki|ke|that)?\\s*"), "").trim()
+        return cleaned.trim('"', '\'')
+    }
 }
