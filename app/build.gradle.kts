@@ -82,6 +82,10 @@ dependencies {
 
     implementation("ai.picovoice:porcupine-android:3.0.3")
 
+    // Vosk offline STT (Hindi/Hinglish) — Apache 2.0, on-device
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
