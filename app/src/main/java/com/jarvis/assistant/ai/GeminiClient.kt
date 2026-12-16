@@ -275,29 +275,32 @@ class GeminiClient(
             val reason = apiErrorMessage(raw)
             lastFailure = "$model → HTTP $code"
 
-            // A dead/unknown model ID answers 404 with a JSON error body. That is exactly
-            // what the old hardcoded gemini-1.5-flash did after Google shut it down, so
-            // move on to the next candidate instead of failing the whole command.
-            val modelUnavailable = code == 404 ||
-                (code == 400 && (reason.contains("not found", true) || reason.contains("not supported", true)))
-            if (modelUnavailable) {
-                // Google's edge answers a malformed key with a bare 404 and NO JSON body
-                // (verified: malformed key -> 404/empty, well-formed wrong key -> 400
-                // API_KEY_INVALID, shut-down model -> 404 with a real JSON error body).
-                // So a 404 with no API error object is a key problem, not a model problem:
-                // don't waste four requests walking the whole model list.
-                if (code == 404 && reason.isBlank()) {
-                    return@withContext AssistantCommand(
-                        action = "reply",
-                        message = "Ye Gemini key model check se pehle hi reject ho gayi — " +
-                            "lagta hai puri AI Studio key nahi hai. Aistudio.google.com se dobara copy karo " +
-                            "(AIza se shuru hoti hai) aur Settings me paste karo."
-                    )
+            when {
+                code == 404 -> {
+                    // 404 model not found / model unavailable
+                    if (reason.isBlank()) {
+                        // Edge returns bare 404 for malformed key — stop trying
+                        return@withContext AssistantCommand(
+                            action = "reply",
+                            message = "Ye Gemini key model check se pehle hi reject ho gayi — " +
+                                "lagta hai puri AI Studio key nahi hai. Aistudio.google.com se dobara copy karo " +
+                                "(AIza se shuru hoti hai) aur Settings me paste karo."
+                        )
+                    }
+                    continue
                 }
-                continue
+                code == 400 -> {
+                    // INVALID_ARGUMENT — conversation history changes per request;
+                    // trying the next model often succeeds since different models may
+                    // handle the same body differently. If all models fail, we report below.
+                    continue
+                }
+                else -> {
+                    // Other errors (5xx, etc.) — report after exhausting models
+                }
             }
 
-            // Key, quota and server faults are the same on every model — report now.
+            // All models exhausted
             return@withContext AssistantCommand(
                 action = "reply",
                 message = describeFailure(code, reason, model)

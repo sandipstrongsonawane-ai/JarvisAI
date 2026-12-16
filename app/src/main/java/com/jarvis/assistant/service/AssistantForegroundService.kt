@@ -185,7 +185,10 @@ class AssistantForegroundService : Service() {
                     }
                     // Don't interrupt active listening/command; queue as gentle speak.
                     if (!listenCycleRunning) {
-                        try { tts.speak(msg) } catch (_: Exception) {}
+                        scope.launch {
+                            try { tts.speakAwait(msg) } catch (_: Exception) { try { tts.speak(msg) } catch (_: Exception) {} }
+                            startFollowUpListen()
+                        }
                     }
                 }
                 }
@@ -490,6 +493,20 @@ class AssistantForegroundService : Service() {
                 s.equals("yes", true) ||
                 s.equals("listening", true)
             android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo")
+            // Stop-word detection: if user says "chup" or similar, stop TTS and close mic
+            val stopWords = mutableSetOf("chup", "bas", "ruk", "ruko", "stop", "quiet", "chup jao")
+            if (s.isNotBlank() && !echo && stopWords.contains(s.toLowerCase())) {
+                android.util.Log.i("JarvisService", "Stop word detected: $s — stopping TTS and closing mic")
+                try { tts.stop() } catch (_: Exception) {}
+                releaseAllMics()
+                listener?.onStateChanged(BrainState.IDLE)
+                try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
+                try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
+                listener?.onStateChanged(BrainState.IDLE)
+                android.util.Log.i("JarvisService", "Mic closed due to stop word")
+                resumeWakeSoon(1200L)
+                return@handleSttSpeech
+            }
             if (s.isNotBlank() && !echo) {
                 handleUserSpeech(s)
             } else {
@@ -550,15 +567,7 @@ class AssistantForegroundService : Service() {
             }
         }
 
-        // Situational friendly ack (Gemini brain when available), then listen.
-        // Runs after beginStt is defined (local function) so it can be referenced.
-        scope.launch {
-            val ack = situationalWakeAck()
-            try { tts.speakAwait(ack) } catch (_: Exception) { try { tts.speak(ack) } catch (_: Exception) {} }
-            // Small pause so mic doesn't catch tail audio/echo.
-            kotlinx.coroutines.delay(350)
-            beginStt(false)
-        }
+
     }
 
 

@@ -31,6 +31,7 @@ class TextToSpeechHelper(context: Context) {
     private var androidTts: TextToSpeech? = null
     private val androidReady = AtomicBoolean(false)
     private var pending: String? = null
+    private val isSpeaking = AtomicBoolean(false)
 
     /** Maya-style barge-in: user talks over Jarvis -> interrupt TTS, open mic. */
     private val bargeIn = BargeInDetector(app)
@@ -67,7 +68,10 @@ class TextToSpeechHelper(context: Context) {
 
     /** Fire-and-forget (used for proactive alerts). */
     fun speak(text: String) {
-        scope.launch { speakAwait(text) }
+        if (isSpeaking.getAndSet(true)) return
+        scope.launch {
+            try { speakAwait(text) } finally { isSpeaking.set(false) }
+        }
     }
 
     /**
