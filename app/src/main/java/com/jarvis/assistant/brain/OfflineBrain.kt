@@ -790,6 +790,18 @@ class OfflineBrain(
             }
         } catch (_: Exception) {}
 
+        // Generic app opening: "[app name] kholna", "open app", etc.
+        if (containsAny(cmd, "kholna", "open") && cmd.contains("app")) {
+            // Extract app name and open it
+            val appName = cmd
+                .replace(Regex("(kholna|open|app|app ke liye)", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (appName.isNotEmpty() && appName != "karo") {
+                return executor.execute(AssistantCommand("open_app", appName))
+            }
+            return "Kaun sa app kholun?"
+        }
+
 
         // Smart suggestions (only if we should)
         if (conversationContext.shouldSuggestAction()) {
