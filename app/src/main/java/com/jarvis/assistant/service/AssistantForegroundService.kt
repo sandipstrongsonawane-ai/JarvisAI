@@ -173,14 +173,15 @@ class AssistantForegroundService : Service() {
         }
         listenCycleRunning = false
         releaseAllMics()
-        try { Thread.sleep(200) } catch (_: Exception) {}
-
-        // Maya-style on-device cascade: Porcupine (if key) -> OpenWakeWord (onnx, no key)
-        // -> STT continuous fallback (beep-prone, battery heavy — last resort).
-        if (startPorcupineWake()) return
-        if (startOpenWakeWordWake()) return
-        android.util.Log.w("JarvisService", "On-device wake unavailable — STT continuous wake — say Hey Jarvis")
-        startSttWakeFallback()
+        // Async gap so AudioRecord frees up — no Thread.sleep on main thread (ANR risk).
+        mainHandler.postDelayed({
+            // Maya-style on-device cascade: Porcupine (if key) -> OpenWakeWord (onnx, no key)
+            // -> STT continuous fallback (beep-prone, battery heavy — last resort).
+            if (startPorcupineWake()) return@postDelayed
+            if (startOpenWakeWordWake()) return@postDelayed
+            android.util.Log.w("JarvisService", "On-device wake unavailable — STT continuous wake — say Hey Jarvis")
+            startSttWakeFallback()
+        }, 200L)
     }
 
     /** Picovoice Porcupine wake ("Jarvis") — only when PICOVOICE_ACCESS_KEY is set. */
@@ -395,43 +396,65 @@ class AssistantForegroundService : Service() {
             }
         }, 20000L)
 
-        fun beginStt(retry: Boolean = false) {
+        fun handleSttSpeech(speech: String) {
+            listenCycleRunning = false
+            try { stt.stopContinuous() } catch (_: Exception) {}
+            val s = speech.trim()
+            val echo = s.equals("yes sir", true) ||
+                s.equals("yes ma'am", true) ||
+                s.equals("yes mam", true) ||
+                s.equals("yes", true) ||
+                s.equals("listening", true)
+            android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo")
+            if (s.isNotBlank() && !echo) {
+                handleUserSpeech(s)
+            } else {
+                try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
+                try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
+                listener?.onStateChanged(BrainState.IDLE)
+                resumeWakeSoon(1200L)
+            }
+        }
+
+        fun handleSttErrorFinal() {
+            listenCycleRunning = false
+            try { stt.stopContinuous() } catch (_: Exception) {}
+            try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
+            try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
+            listener?.onStateChanged(BrainState.IDLE)
+            android.util.Log.w("JarvisService", "STT onError final")
+            resumeWakeSoon(1200L)
+        }
+
+        fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false) {
             try {
                 try { openWake?.stop() } catch (_: Exception) {}
                 try { porcupine.stop() } catch (_: Exception) {}
-                stt.listenOnce(
-                    onResult = { speech ->
-                        listenCycleRunning = false
-                        try { stt.stopContinuous() } catch (_: Exception) {}
-                        val s = speech.trim()
-                        val echo = s.equals("yes sir", true) ||
-                            s.equals("yes ma'am", true) ||
-                            s.equals("yes mam", true) ||
-                            s.equals("yes", true) ||
-                            s.equals("listening", true)
-                        android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo")
-                        if (s.isNotBlank() && !echo) {
-                            handleUserSpeech(s)
-                        } else {
-                            try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
-                            try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
-                            listener?.onStateChanged(BrainState.IDLE)
-                            resumeWakeSoon(1200L)
+
+                val sm = SettingsManager(this)
+                val deepgramKey = sm.getDeepgramApiKey().trim()
+                if (!fallbackToGoogle && sm.getUseDeepgramStt() && deepgramKey.isNotBlank()) {
+                    // Deepgram cloud ASR — better Hinglish accuracy; falls back to Google STT on error.
+                    stt.listenOnceDeepgram(
+                        apiKey = deepgramKey,
+                        onResult = { speech -> handleSttSpeech(speech) },
+                        onError = { err ->
+                            android.util.Log.w("JarvisService", "Deepgram STT failed ($err) — Google fallback")
+                            beginStt(retry = retry, fallbackToGoogle = true)
                         }
-                    },
+                    )
+                    return
+                }
+
+                stt.listenOnce(
+                    onResult = { speech -> handleSttSpeech(speech) },
                     onError = {
                         // One automatic retry (speech timeout / no-match is common)
                         if (!retry && listenCycleRunning) {
                             android.util.Log.w("JarvisService", "STT error — retry once")
-                            mainHandler.postDelayed({ beginStt(retry = true) }, 400L)
+                            mainHandler.postDelayed({ beginStt(retry = true, fallbackToGoogle = fallbackToGoogle) }, 400L)
                         } else {
-                            listenCycleRunning = false
-                            try { stt.stopContinuous() } catch (_: Exception) {}
-                            try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
-                            try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
-                            listener?.onStateChanged(BrainState.IDLE)
-                            android.util.Log.w("JarvisService", "STT onError final")
-                            resumeWakeSoon(1200L)
+                            handleSttErrorFinal()
                         }
                     }
                 )

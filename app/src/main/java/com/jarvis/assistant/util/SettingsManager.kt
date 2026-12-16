@@ -97,6 +97,11 @@ class SettingsManager(context: Context) {
     fun setBargeIn(enabled: Boolean) =
         prefs.edit().putBoolean("barge_in_v1", enabled).apply()
 
+    /** Use Deepgram cloud ASR for command listening (needs Deepgram key; better Hinglish). */
+    fun getUseDeepgramStt(): Boolean = prefs.getBoolean("use_deepgram_stt_v1", false)
+    fun setUseDeepgramStt(enabled: Boolean) =
+        prefs.edit().putBoolean("use_deepgram_stt_v1", enabled).apply()
+
     fun getActiveSuitId(): String = prefs.getString("active_suit_id", "mark_1") ?: "mark_1"
     fun setActiveSuitId(id: String) = prefs.edit().putString("active_suit_id", id).apply()
     fun getSystemMode(): String = prefs.getString("system_mode", "BALANCED") ?: "BALANCED"

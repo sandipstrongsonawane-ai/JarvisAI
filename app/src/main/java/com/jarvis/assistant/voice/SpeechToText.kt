@@ -32,9 +32,134 @@ class SpeechToText(private val context: Context) {
         isListeningContinuously = false
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            Log.e("SpeechToText", "SpeechRecognizer not available on this device")
+            mainHandler.post(onError)
+            return
+        }
         recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer?.setRecognitionListener(simpleListener(onResult, onError))
         recognizer?.startListening(buildIntent(forWakeWord = false))
+    }
+
+    /**
+     * Deepgram command capture: record mic audio (16 kHz mono), stop on trailing
+     * silence or max duration, encode WAV, transcribe via Deepgram nova-2.
+     * Used when the user configured a Deepgram key + enabled it in settings.
+     * On any failure the caller should fall back to [listenOnce].
+     */
+    fun listenOnceDeepgram(
+        apiKey: String,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        isListeningContinuously = false
+        mainHandler.removeCallbacksAndMessages(null)
+        stopInternal()
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            mainHandler.post { onError("Microphone permission denied") }
+            return
+        }
+        Thread({
+            try {
+                val wav = captureWav(maxMs = 10_000, silenceMs = 1_200)
+                if (wav == null || wav.size < 64_000) {
+                    mainHandler.post { onError("No usable audio captured") }
+                    return@Thread
+                }
+                DeepgramAsrClient().transcribe(
+                    audioBytes = wav,
+                    apiKey = apiKey,
+                    language = "hi", // nova-2 handles Hinglish well with hi
+                    onComplete = { text ->
+                        if (text.isNotBlank()) onResult(text)
+                        else mainHandler.post { onError("Empty transcript") }
+                    },
+                    onError = { err -> mainHandler.post { onError(err) } }
+                )
+            } catch (e: Exception) {
+                Log.e("SpeechToText", "Deepgram capture failed: ${e.message}")
+                mainHandler.post { onError(e.message ?: "capture failed") }
+            }
+        }, "DeepgramCapture").start()
+    }
+
+    /** Record until trailing silence or maxMs; returns a WAV byte array. */
+    private fun captureWav(maxMs: Int, silenceMs: Int): ByteArray? {
+        val rate = 16000
+        val minBuf = android.media.AudioRecord.getMinBufferSize(
+            rate,
+            android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) return null
+        val rec = android.media.AudioRecord(
+            android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            rate,
+            android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuf, 4096)
+        )
+        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            return null
+        }
+        val chunk = ShortArray(1600) // 100 ms
+        val out = java.io.ByteArrayOutputStream()
+        rec.startRecording()
+        val start = System.currentTimeMillis()
+        var speechSeen = false
+        var silenceStart = 0L
+        try {
+            while (System.currentTimeMillis() - start < maxMs) {
+                val n = rec.read(chunk, 0, chunk.size)
+                if (n <= 0) continue
+                val bytes = ByteArray(n * 2)
+                var sum = 0.0
+                for (i in 0 until n) {
+                    val v = chunk[i].toInt()
+                    bytes[i * 2] = (v and 0xFF).toByte()
+                    bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                    sum += v.toDouble() * v
+                }
+                out.write(bytes)
+                val rms = kotlin.math.sqrt(sum / n)
+                if (rms > 400) {
+                    speechSeen = true
+                    silenceStart = 0
+                } else if (speechSeen) {
+                    if (silenceStart == 0L) silenceStart = System.currentTimeMillis()
+                    else if (System.currentTimeMillis() - silenceStart > silenceMs) break
+                }
+            }
+        } finally {
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release()
+        }
+        val pcm = out.toByteArray()
+        if (pcm.isEmpty()) return null
+        return wrapWav(pcm, rate)
+    }
+
+    private fun wrapWav(pcm: ByteArray, rate: Int): ByteArray {
+        val h = ByteArray(44)
+        fun le16(v: Int, o: Int) { h[o] = (v and 0xFF).toByte(); h[o + 1] = ((v shr 8) and 0xFF).toByte() }
+        fun le32(v: Int, o: Int) {
+            h[o] = (v and 0xFF).toByte(); h[o + 1] = ((v shr 8) and 0xFF).toByte()
+            h[o + 2] = ((v shr 16) and 0xFF).toByte(); h[o + 3] = ((v shr 24) and 0xFF).toByte()
+        }
+        h[0] = 'R'.code.toByte(); h[1] = 'I'.code.toByte(); h[2] = 'F'.code.toByte(); h[3] = 'F'.code.toByte()
+        le32(36 + pcm.size, 4)
+        h[4] = 'W'.code.toByte(); h[5] = 'A'.code.toByte(); h[6] = 'V'.code.toByte(); h[7] = 'E'.code.toByte()
+        h[8] = 'f'.code.toByte(); h[9] = 'm'.code.toByte(); h[10] = 't'.code.toByte(); h[11] = ' '.code.toByte()
+        le32(16, 12); le16(1, 14); le16(1, 16); le32(rate, 20); le32(rate * 2, 24)
+        le16(2, 28); le16(16, 30)
+        h[32] = 'd'.code.toByte(); h[33] = 'a'.code.toByte(); h[34] = 't'.code.toByte(); h[35] = 'a'.code.toByte()
+        le32(pcm.size, 40)
+        return h + pcm
     }
 
     fun listenContinuous(onWakeWordDetected: (trailingCommand: String) -> Unit) {

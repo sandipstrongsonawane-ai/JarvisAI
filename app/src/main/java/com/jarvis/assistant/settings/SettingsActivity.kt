@@ -350,6 +350,19 @@ class SettingsActivity : AppCompatActivity() {
                 settings.setDeepgramApiKey(deepgramInput.text.toString())
                 toast("Deepgram key saved.")
             })
+
+            addView(bodyText("Deepgram STT: command listening ke liye Deepgram use karo (Hinglish me zyada accurate). Key zaroori. Error par Google STT fallback auto."))
+            val deepgramSttStatus = bodyText(if (settings.getUseDeepgramStt()) "Deepgram STT: ENABLED" else "Deepgram STT: DISABLED")
+            addView(deepgramSttStatus)
+            lateinit var deepgramSttBtn: Button
+            deepgramSttBtn = hudButton(if (settings.getUseDeepgramStt()) "DISABLE DEEPGRAM STT" else "ENABLE DEEPGRAM STT") {
+                val now = !settings.getUseDeepgramStt()
+                settings.setUseDeepgramStt(now)
+                deepgramSttStatus.text = if (now) "Deepgram STT: ENABLED" else "Deepgram STT: DISABLED"
+                deepgramSttBtn.text = if (now) "DISABLE DEEPGRAM STT" else "ENABLE DEEPGRAM STT"
+                toast(if (now) "Deepgram STT enabled for command listening." else "Deepgram STT disabled.")
+            }
+            addView(deepgramSttBtn)
         })
 
         root.addView(sectionCard {
