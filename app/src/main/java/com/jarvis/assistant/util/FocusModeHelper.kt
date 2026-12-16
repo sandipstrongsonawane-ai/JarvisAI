@@ -13,16 +13,16 @@ class FocusModeHelper(private val context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!nm.isNotificationPolicyAccessGranted) {
-                return "Focus policy access is off, sir. I can open settings so you can allow Jarvis."
+                return "Focus policy access is off. I can open settings so you can allow Jarvis."
             }
             return when (nm.currentInterruptionFilter) {
-                NotificationManager.INTERRUPTION_FILTER_NONE -> "Do Not Disturb is fully on, sir."
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority only mode is on, sir."
-                NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms-only mode is on, sir."
-                else -> "Do Not Disturb is off, sir. Focus mode is clear."
+                NotificationManager.INTERRUPTION_FILTER_NONE -> "Do Not Disturb is fully on."
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority only mode is on."
+                NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms-only mode is on."
+                else -> "Do Not Disturb is off. Focus mode is clear."
             }
         }
-        return "Focus controls need Android 6 or newer, sir."
+        return "Focus controls need Android 6 or newer."
     }
 
     fun enableDnd(): String {
@@ -30,12 +30,12 @@ class FocusModeHelper(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!nm.isNotificationPolicyAccessGranted) {
                 openPolicySettings()
-                return "Please allow notification policy access for Jarvis, then ask again, sir."
+                return "Please allow notification policy access for Jarvis, then ask again."
             }
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            return "Focus mode enabled, sir. Priority interruptions only."
+            return "Focus mode enabled. Priority interruptions only."
         }
-        return "Not supported on this Android version, sir."
+        return "Not supported on this Android version."
     }
 
     fun disableDnd(): String {
@@ -43,12 +43,12 @@ class FocusModeHelper(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (!nm.isNotificationPolicyAccessGranted) {
                 openPolicySettings()
-                return "Please allow notification policy access for Jarvis, sir."
+                return "Please allow notification policy access for Jarvis."
             }
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-            return "Focus mode disabled, sir. All notifications allowed."
+            return "Focus mode disabled. All notifications allowed."
         }
-        return "Not supported on this Android version, sir."
+        return "Not supported on this Android version."
     }
 
     private fun openPolicySettings() {

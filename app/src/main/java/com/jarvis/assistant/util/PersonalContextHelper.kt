@@ -18,9 +18,9 @@ class PersonalContextHelper(private val context: Context) {
 
     fun searchSms(query: String?): String {
         val q = query?.trim().orEmpty()
-        if (q.isBlank()) return "What should I search in your messages, sir?"
+        if (q.isBlank()) return "What should I search in your messages?"
         if (!hasSmsPermission()) {
-            return "SMS permission is off, sir. Enable it in Settings so I can search messages."
+            return "SMS permission is off. Enable it in Settings so I can search messages."
         }
         return try {
             val uri = Telephony.Sms.Inbox.CONTENT_URI
@@ -56,11 +56,11 @@ class PersonalContextHelper(private val context: Context) {
                 }
             }
             when {
-                results.isEmpty() -> "No SMS matched \"$q\", sir."
+                results.isEmpty() -> "No SMS matched \"$q\"."
                 else -> "SMS matches for $q: " + results.joinToString(" | ")
             }
         } catch (e: SecurityException) {
-            "SMS permission denied, sir."
+            "SMS permission denied."
         } catch (e: Exception) {
             "Couldn't search SMS: ${e.message}"
         }
@@ -68,9 +68,9 @@ class PersonalContextHelper(private val context: Context) {
 
     fun searchPhotos(query: String?): String {
         val q = query?.trim().orEmpty()
-        if (q.isBlank()) return "What photos should I look for, sir?"
+        if (q.isBlank()) return "What photos should I look for?"
         if (!hasMediaPermission()) {
-            return "Photos permission is off, sir. Enable Photos / media access in Settings."
+            return "Photos permission is off. Enable Photos / media access in Settings."
         }
         return try {
             val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -102,12 +102,12 @@ class PersonalContextHelper(private val context: Context) {
             when {
                 matches.isEmpty() -> {
                     openPhotosApp(q)
-                    "No file-name match for \"$q\". Opening gallery, sir."
+                    "No file-name match for \"$q\". Opening gallery."
                 }
                 else -> "Found ${matches.size} photo(s): " + matches.take(5).joinToString(", ")
             }
         } catch (e: SecurityException) {
-            "Media permission denied, sir."
+            "Media permission denied."
         } catch (e: Exception) {
             "Couldn't search photos: ${e.message}"
         }
@@ -115,7 +115,7 @@ class PersonalContextHelper(private val context: Context) {
 
     fun searchMail(query: String?): String {
         val q = query?.trim().orEmpty()
-        if (q.isBlank()) return "What should I search in mail, sir?"
+        if (q.isBlank()) return "What should I search in mail?"
         return try {
             val intents = listOf(
                 Intent(Intent.ACTION_VIEW, Uri.parse("googlegmail://co?q=" + Uri.encode(q))),
@@ -133,7 +133,7 @@ class PersonalContextHelper(private val context: Context) {
                 try {
                     if (intent.resolveActivity(context.packageManager) != null) {
                         context.startActivity(intent)
-                        return "Opening mail search for \"$q\", sir."
+                        return "Opening mail search for \"$q\"."
                     }
                 } catch (_: Exception) {}
             }
@@ -141,9 +141,9 @@ class PersonalContextHelper(private val context: Context) {
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launch)
-                return "Opened Gmail. Search for \"$q\" there, sir."
+                return "Opened Gmail. Search for \"$q\" there."
             }
-            "Gmail isn't installed, sir."
+            "Gmail isn't installed."
         } catch (e: Exception) {
             "Couldn't open mail: ${e.message}"
         }
@@ -151,11 +151,11 @@ class PersonalContextHelper(private val context: Context) {
 
     fun runAgentTask(task: String, runStep: (String) -> String): String {
         val t = task.trim()
-        if (t.isBlank()) return "What should I handle, sir?"
+        if (t.isBlank()) return "What should I handle?"
         val parts = CommandChainSplitter.split(t) ?: listOf(t)
         if (parts.size == 1) {
             val one = runStep(parts[0])
-            return if (one.isNotBlank()) one else "Done, sir."
+            return if (one.isNotBlank()) one else "Done."
         }
         val out = mutableListOf<String>()
         for ((i, step) in parts.withIndex()) {

@@ -22,9 +22,9 @@ class JarvisNotificationListener : NotificationListenerService() {
         val active = try {
             activeNotifications ?: emptyArray()
         } catch (e: Exception) {
-            return "I couldn't read notifications, sir."
+            return "I couldn't read notifications."
         }
-        if (active.isEmpty()) return "No active notifications, sir."
+        if (active.isEmpty()) return "No active notifications."
         val filter = appFilter?.lowercase()?.trim()
         val lines = active.mapNotNull { sbn ->
             if (sbn.packageName == packageName) return@mapNotNull null
@@ -58,10 +58,10 @@ class JarvisNotificationListener : NotificationListenerService() {
             "$appLabel — $short"
         }.distinct().take(limit)
         if (lines.isEmpty()) {
-            return if (filter != null) "No $filter notifications right now, sir."
-            else "Nothing important in the notification shade, sir."
+            return if (filter != null) "No $filter notifications right now."
+            else "Nothing important in the notification shade."
         }
-        return "Here's what you missed, sir: " + lines.joinToString("; ")
+        return "Here's what you missed: " + lines.joinToString("; ")
     }
 
     private fun friendlyApp(pkg: String): String {
@@ -84,7 +84,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         fun summaryOrHelp(limit: Int = 8, appFilter: String? = null): String {
             val i = instance
             return if (i == null) {
-                "Notification access is off, sir. Enable Jarvis under Settings → Notification access."
+                "Notification access is off. Enable Jarvis under Settings → Notification access."
             } else i.summarizeActive(limit, appFilter)
         }
     }

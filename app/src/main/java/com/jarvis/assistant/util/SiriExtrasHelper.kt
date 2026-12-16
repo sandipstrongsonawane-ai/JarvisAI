@@ -17,7 +17,7 @@ class SiriExtrasHelper(private val context: Context) {
 
     fun createEventFromSpeech(raw: String?): String {
         val text = raw?.trim().orEmpty()
-        if (text.isBlank()) return "What event should I add, sir?"
+        if (text.isBlank()) return "What event should I add?"
         val title = extractEventTitle(text)
         val cal = Calendar.getInstance()
         // Defaults: tomorrow 10:00 if no time found
@@ -40,7 +40,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening calendar to save \"$title\", sir. Confirm the time on screen."
+            "Opening calendar to save \"$title\". Confirm the time on screen."
         } catch (e: Exception) {
             "Couldn't open calendar: ${e.message}"
         }
@@ -51,7 +51,7 @@ class SiriExtrasHelper(private val context: Context) {
             ClipboardHelper(context).readAloudFriendly().removePrefix("Clipboard:").trim()
         }
         if (text.isBlank() || text.contains("empty", true)) {
-            return "Nothing to rewrite. Copy text or say the sentence, sir."
+            return "Nothing to rewrite. Copy text or say the sentence."
         }
         val m = mode?.lowercase().orEmpty()
         val out = when {
@@ -72,9 +72,9 @@ class SiriExtrasHelper(private val context: Context) {
         return try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val music = am.isMusicActive
-            if (!music) return "Nothing appears to be playing right now, sir."
+            if (!music) return "Nothing appears to be playing right now."
             // Media metadata needs notification listener / MediaSession — give honest status
-            "Audio is active on the device, sir. Use next, pause, or play to control it."
+            "Audio is active on the device. Use next, pause, or play to control it."
         } catch (e: Exception) {
             "Couldn't check media status."
         }
@@ -83,7 +83,7 @@ class SiriExtrasHelper(private val context: Context) {
     fun shareScreenText(): String {
         val text = screenText()
         if (text.isBlank()) {
-            return "No screen text. Enable Accessibility for Jarvis, sir."
+            return "No screen text. Enable Accessibility for Jarvis."
         }
         val clip = if (text.length > 1500) text.take(1500) + "…" else text
         return try {
@@ -93,7 +93,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(Intent.createChooser(intent, "Share via Jarvis").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "Share sheet open with screen text, sir."
+            "Share sheet open with screen text."
         } catch (e: Exception) {
             "Couldn't share: ${e.message}"
         }
@@ -102,7 +102,7 @@ class SiriExtrasHelper(private val context: Context) {
     fun addPhoneFromScreen(): String {
         val text = screenText()
         val phone = Regex("""(?:\+?\d[\d\-\s()]{8,}\d)""").find(text)?.value?.replace(Regex("""[^\d+]"""), "")
-            ?: return "No phone number found on screen, sir."
+            ?: return "No phone number found on screen."
         return try {
             val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
                 type = ContactsContract.RawContacts.CONTENT_TYPE
@@ -110,7 +110,7 @@ class SiriExtrasHelper(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening contacts to save $phone, sir."
+            "Opening contacts to save $phone."
         } catch (e: Exception) {
             "Couldn't open contacts: ${e.message}"
         }
@@ -119,14 +119,14 @@ class SiriExtrasHelper(private val context: Context) {
     fun emailFromScreen(): String {
         val text = screenText()
         val email = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""").find(text)?.value
-            ?: return "No email address on screen, sir."
+            ?: return "No email address on screen."
         return try {
             val intent = Intent(Intent.ACTION_SENDTO).apply {
                 data = Uri.parse("mailto:$email")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Composing mail to $email, sir."
+            "Composing mail to $email."
         } catch (e: Exception) {
             "Couldn't open mail: ${e.message}"
         }
@@ -135,13 +135,13 @@ class SiriExtrasHelper(private val context: Context) {
     fun openLinkFromScreen(): String {
         val text = screenText()
         val url = Regex("""https?://[^\s]+""", RegexOption.IGNORE_CASE).find(text)?.value
-            ?: return "No link on screen, sir."
+            ?: return "No link on screen."
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            "Opening link, sir."
+            "Opening link."
         } catch (e: Exception) {
             "Couldn't open link."
         }

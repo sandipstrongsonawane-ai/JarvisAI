@@ -16,24 +16,24 @@ class ClipboardHelper(private val context: Context) {
     }
 
     fun openIfUrl(): String {
-        val text = getText() ?: return "Clipboard is empty, sir."
+        val text = getText() ?: return "Clipboard is empty."
         val url = text.trim()
         return if (url.startsWith("http://") || url.startsWith("https://")) {
             try {
                 context.startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                "Opening the link from the clipboard, sir."
+                "Opening the link from the clipboard."
             } catch (_: Exception) {
-                "I couldn't open that link, sir."
+                "I couldn't open that link."
             }
         } else {
-            "Clipboard does not contain a web link, sir. It says: ${text.take(120)}"
+            "Clipboard does not contain a web link. It says: ${text.take(120)}"
         }
     }
 
     fun readAloudFriendly(): String {
-        val text = getText() ?: return "Clipboard is empty, sir."
+        val text = getText() ?: return "Clipboard is empty."
         val trimmed = if (text.length > 500) text.take(500) + "…" else text
         return "Clipboard contains: $trimmed"
     }

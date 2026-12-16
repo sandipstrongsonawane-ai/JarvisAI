@@ -26,7 +26,7 @@ class UnlockHelper(private val activity: FragmentActivity) {
             activity.setTurnScreenOn(true)
             keyguardManager.requestDismissKeyguard(activity, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
-                    onResult("Phone unlock ho gaya hai, sir.")
+                    onResult("Phone unlock ho gaya hai.")
                 }
                 override fun onDismissError() {
                     onResult("Automatically unlock nahi ho paya -- please manually unlock karein.")
@@ -45,7 +45,7 @@ class UnlockHelper(private val activity: FragmentActivity) {
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                onResult("Phone unlock ho gaya hai, sir.")
+                onResult("Phone unlock ho gaya hai.")
             }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 onResult("Unlock cancel ho gaya.")

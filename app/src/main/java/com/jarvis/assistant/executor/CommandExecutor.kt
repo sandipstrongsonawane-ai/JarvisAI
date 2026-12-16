@@ -115,7 +115,7 @@ class CommandExecutor(private val context: Context) {
 
 
     private fun appCall(app: String?, kind: String?): String {
-        if (app.isNullOrBlank()) return "Which app should I use for the call, sir?"
+        if (app.isNullOrBlank()) return "Which app should I use for the call?"
         val a = app.trim().lowercase()
         val video = (kind ?: "voice").lowercase().contains("video")
         val pm = context.packageManager
@@ -141,18 +141,18 @@ class CommandExecutor(private val context: Context) {
             } catch (_: Exception) {}
             context.startActivity(launch)
             val mode = if (video) "video call" else "voice call"
-            return "Opening $label for a $mode. Select the contact in the app, sir."
+            return "Opening $label for a $mode. Select the contact in the app."
         }
-        return "$label does not appear to be installed, sir."
+        return "$label does not appear to be installed."
     }
 
 
     private fun whatsappCall(name: String?, video: Boolean): String {
-        if (name.isNullOrBlank()) return "Whom should I call on WhatsApp, sir?"
+        if (name.isNullOrBlank()) return "Whom should I call on WhatsApp?"
         val number = lookupContactNumber(name)
-            ?: return "I couldn't find a number for $name, sir."
+            ?: return "I couldn't find a number for $name."
         val digits = number.filter { it.isDigit() }
-        if (digits.length < 8) return "Number for $name looks invalid, sir."
+        if (digits.length < 8) return "Number for $name looks invalid."
         val phone = if (digits.length == 10) "91$digits" else digits
         return try {
             val uri = android.net.Uri.parse("https://wa.me/$phone")
@@ -181,7 +181,7 @@ class CommandExecutor(private val context: Context) {
 
 
     private fun runAgentTask(task: String?): String {
-        if (task.isNullOrBlank()) return "What should the agent do, sir?"
+        if (task.isNullOrBlank()) return "What should the agent do?"
         val helper = com.jarvis.assistant.util.PersonalContextHelper(context)
         return helper.runAgentTask(task) { step ->
             // Re-enter offline brain for each step (open app, call, etc.)
@@ -214,9 +214,9 @@ class CommandExecutor(private val context: Context) {
             ql in listOf("all", "everything", "saari apps", "sab apps") ||
             ql.contains("all apps") || ql.contains("sab kuch")
         ) {
-            "Home screen, sir."
+            "Home screen."
         } else {
-            "$label se home pe aa gaye, sir."
+            "$label se home pe aa gaye."
         }
         return goHomeVisible(spoken)
     }
@@ -235,11 +235,11 @@ class CommandExecutor(private val context: Context) {
     }
 
     private fun uninstallApp(appName: String?): String {
-        if (appName.isNullOrBlank()) return "Which application should I uninstall, sir?"
+        if (appName.isNullOrBlank()) return "Which application should I uninstall?"
         val pkg = resolvePackageName(appName.trim())
             ?: return "I couldn't find ${appName.trim()} installed."
         if (pkg == context.packageName) {
-            return "I can't uninstall myself, sir."
+            return "I can't uninstall myself."
         }
         return try {
             val intent = Intent(Intent.ACTION_DELETE).apply {
@@ -253,14 +253,14 @@ class CommandExecutor(private val context: Context) {
             } catch (_: Exception) {
                 appName.trim()
             }
-            "Uninstall screen open kar diya for $label. Confirm dabana hoga, sir."
+            "Uninstall screen open kar diya for $label. Confirm dabana hoga."
         } catch (e: Exception) {
             "Couldn't start uninstall: ${e.message}"
         }
     }
 
     private fun installApp(appName: String?): String {
-        if (appName.isNullOrBlank()) return "Which application should I install from Play Store, sir?"
+        if (appName.isNullOrBlank()) return "Which application should I install from Play Store?"
         val name = appName.trim()
         // If already installed, just open it
         val existing = resolvePackageName(name)
@@ -278,7 +278,7 @@ class CommandExecutor(private val context: Context) {
             }
             if (marketSearch.resolveActivity(context.packageManager) != null) {
                 context.startActivity(marketSearch)
-                return "Play Store open hai for $name. Install wahan se karo, sir."
+                return "Play Store open hai for $name. Install wahan se karo."
             }
             val web = Intent(Intent.ACTION_VIEW).apply {
                 data = android.net.Uri.parse(
@@ -288,14 +288,14 @@ class CommandExecutor(private val context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(web)
-            "Play Store search open hai for $name. Install wahan se, sir."
+            "Play Store search open hai for $name. Install wahan se."
         } catch (e: Exception) {
             "Couldn't open Play Store: ${e.message}"
         }
     }
 
     private fun openApp(appName: String?): String {
-        if (appName.isNullOrBlank()) return "Which application should I open, sir?"
+        if (appName.isNullOrBlank()) return "Which application should I open?"
         val q = appName.trim().lowercase()
         val pm = context.packageManager
 
@@ -397,21 +397,21 @@ class CommandExecutor(private val context: Context) {
 
     // Requires CALL_PHONE permission granted at runtime.
     private fun callContact(name: String?): String {
-        if (name.isNullOrBlank()) return "Whom shall I call, sir?"
-        val number = lookupContactNumber(name) ?: return "I couldn't locate a number for $name, sir."
+        if (name.isNullOrBlank()) return "Whom shall I call?"
+        val number = lookupContactNumber(name) ?: return "I couldn't locate a number for $name."
         val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        return "Calling $name, sir."
+        return "Calling $name."
     }
 
     // Requires SEND_SMS permission granted at runtime.
     private fun sendSms(name: String?, message: String?): String {
-        if (name.isNullOrBlank() || message.isNullOrBlank()) return "I need both a recipient and a message, sir."
-        val number = lookupContactNumber(name) ?: return "I couldn't locate a number for $name, sir."
+        if (name.isNullOrBlank() || message.isNullOrBlank()) return "I need both a recipient and a message."
+        val number = lookupContactNumber(name) ?: return "I couldn't locate a number for $name."
         SmsManager.getDefault().sendTextMessage(number, null, message, null, null)
-        return "Message sent to $name, sir."
+        return "Message sent to $name."
     }
 
     private fun lookupContactNumber(name: String): String? {
@@ -495,10 +495,10 @@ class CommandExecutor(private val context: Context) {
     private var torchOn = false
     private fun toggleFlashlight(): String {
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val camId = cameraManager.cameraIdList.firstOrNull() ?: return "No suitable camera module detected, sir."
+        val camId = cameraManager.cameraIdList.firstOrNull() ?: return "No suitable camera module detected."
         torchOn = !torchOn
         cameraManager.setTorchMode(camId, torchOn)
-        return if (torchOn) "Flashlight activated, sir." else "Flashlight deactivated, sir."
+        return if (torchOn) "Flashlight activated." else "Flashlight deactivated."
     }
 
     /** Volume control on the music stream (what "volume up/down/mute" means for most users). */
@@ -613,9 +613,9 @@ private fun setAlarm(target: String?): String {
         return try {
             context.startActivity(i)
             when (m) {
-                "timer" -> "Timer ready, sir."
-                "stopwatch" -> "Stopwatch ready, sir."
-                else -> "Clock open, sir."
+                "timer" -> "Timer ready."
+                "stopwatch" -> "Stopwatch ready."
+                else -> "Clock open."
             }
         } catch (_: Exception) {
             "Couldn't open clock."
@@ -623,7 +623,7 @@ private fun setAlarm(target: String?): String {
     }
 
     private fun setTimer(target: String?): String {
-        val seconds = target?.toIntOrNull() ?: return "How long should the timer be, sir?"
+        val seconds = target?.toIntOrNull() ?: return "How long should the timer be?"
         // 1) System clock if available
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, seconds)
@@ -678,7 +678,7 @@ private fun setAlarm(target: String?): String {
     /** Phase 5 — "web search". Opens a browser search rather than trying to scrape results
      *  itself, since Jarvis has no in-app browsing/rendering surface. */
     private fun webSearch(query: String?): String {
-        if (query.isNullOrBlank()) return "What should I search for, sir?"
+        if (query.isNullOrBlank()) return "What should I search for?"
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(
                 "https://www.google.com/search?q=" + Uri.encode(query.trim())
@@ -686,7 +686,7 @@ private fun setAlarm(target: String?): String {
             context.startActivity(intent)
             "Searching for $query."
         } catch (_: Exception) {
-            "Couldn't open web search, sir."
+            "Couldn't open web search."
         }
     }
 
@@ -697,7 +697,7 @@ private fun setAlarm(target: String?): String {
      * message = optional app hint: spotify | youtube music | youtube
      */
     private fun playMedia(query: String?, appHint: String?): String {
-        if (query.isNullOrBlank()) return "What should I play, sir?"
+        if (query.isNullOrBlank()) return "What should I play?"
         val q = query.trim()
         val hint = (appHint ?: "").lowercase()
         val pm = context.packageManager
@@ -719,7 +719,7 @@ private fun setAlarm(target: String?): String {
                 if (tryStart(deep)) return "Opening Spotify for $q."
                 val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + Uri.encode(q)))
                 if (tryStart(web)) return "Opening Spotify search for $q."
-                return "Spotify doesn't appear to be installed, sir."
+                return "Spotify doesn't appear to be installed."
             }
             "youtube music" in hint || "yt music" in hint -> {
                 val i = Intent(Intent.ACTION_SEARCH).apply {
@@ -732,7 +732,7 @@ private fun setAlarm(target: String?): String {
                     Uri.parse("https://music.youtube.com/search?q=" + Uri.encode(q))
                 ).apply { setPackage("com.google.android.apps.youtube.music") }
                 if (tryStart(v)) return "Opening YouTube Music for $q."
-                return "YouTube Music doesn't appear to be installed, sir."
+                return "YouTube Music doesn't appear to be installed."
             }
             "youtube" in hint && "music" !in hint -> {
                 val play = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
@@ -778,7 +778,7 @@ private fun setAlarm(target: String?): String {
             Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))
         )
         if (tryStart(web)) return "Opening YouTube for $q."
-        return "Couldn't start playback, sir."
+        return "Couldn't start playback."
     }
 
 
@@ -805,18 +805,18 @@ private fun setAlarm(target: String?): String {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
             JarvisAccessibilityService.instance?.autoTapSend()
-            if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on WhatsApp, sir."
-            else "Opening WhatsApp for $target, sir. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
+            if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on WhatsApp."
+            else "Opening WhatsApp for $target. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
         } catch (e: Exception) {
             try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 })
                 JarvisAccessibilityService.instance?.autoTapSend()
-                if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on WhatsApp, sir."
-                else "Opening WhatsApp for $target, sir. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
+                if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on WhatsApp."
+                else "Opening WhatsApp for $target. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
             } catch (e2: Exception) {
-                "I was unable to open WhatsApp, sir. Please confirm it is installed."
+                "I was unable to open WhatsApp. Please confirm it is installed."
             }
         }
     }
@@ -835,10 +835,10 @@ private fun setAlarm(target: String?): String {
 
         return if (sent) {
             JarvisAccessibilityService.instance?.autoTapSend()
-            if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on Telegram, sir."
-            else "Opening Telegram for $target, sir. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
+            if (JarvisAccessibilityService.instance != null) "Message prepared and sent to $target on Telegram."
+            else "Opening Telegram for $target. Tap Send to confirm, or enable the Accessibility Service for automatic delivery."
         } else {
-            "I was unable to open Telegram, sir. Please confirm it is installed."
+            "I was unable to open Telegram. Please confirm it is installed."
         }
     }
 
@@ -852,17 +852,17 @@ private fun setAlarm(target: String?): String {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         }
         context.startActivity(intent)
-        return "One moment, sir."
+        return "One moment."
     }
 
     private fun lockApp(appName: String?): String {
-        if (appName.isNullOrBlank()) return "Which application should I lock, sir?"
+        if (appName.isNullOrBlank()) return "Which application should I lock?"
         if (!lockManager.hasPin()) {
-            return "A security PIN has not been configured yet, sir. Please say \"set my pin to\" followed by four digits."
+            return "A security PIN has not been configured yet. Please say \"set my pin to\" followed by four digits."
         }
         val packageName = resolvePackageName(appName) ?: return "I couldn't find $appName installed."
         lockManager.lockApp(packageName)
-        return "$appName is now locked, sir. Your PIN will be required to open it."
+        return "$appName is now locked. Your PIN will be required to open it."
     }
 
 
@@ -879,7 +879,7 @@ private fun setAlarm(target: String?): String {
             }
             context.startActivity(intent)
             // Also try to turn screen on via activity flags handled in MainActivity/UnlockHelper
-            "Bringing Jarvis forward. Confirm with your fingerprint or PIN if the system asks, sir."
+            "Bringing Jarvis forward. Confirm with your fingerprint or PIN if the system asks."
         } catch (e: Exception) {
             "I couldn't start the unlock flow: ${e.message}"
         }
@@ -913,11 +913,11 @@ private fun setAlarm(target: String?): String {
 
     /** Opens Hall of Armor (holo grid) or a specific mark detail. */
     private fun showArmor(target: String?): String {
-        return "Armor archive was removed, sir."
+        return "Armor archive was removed."
     }
     private fun summarizeScreen(): String {
         val svc = com.jarvis.assistant.accessibility.JarvisAccessibilityService.instance
-            ?: return "Enable Accessibility for Jarvis first, sir — Settings → Accessibility → Jarvis."
+            ?: return "Enable Accessibility for Jarvis first — Settings → Accessibility → Jarvis."
         val raw = svc.getScreenText()
         if (raw.isBlank() || raw.startsWith("No screen") || raw.startsWith("Screen appears")) return raw
         val cleaned = raw.replace(Regex("\\s+"), " ").trim()
@@ -927,7 +927,7 @@ private fun setAlarm(target: String?): String {
 
     private fun readScreenRaw(): String {
         val svc = com.jarvis.assistant.accessibility.JarvisAccessibilityService.instance
-            ?: return "Accessibility is off, sir. Enable Jarvis under Settings → Accessibility."
+            ?: return "Accessibility is off. Enable Jarvis under Settings → Accessibility."
         val text = svc.getScreenText()
         if (text.isBlank() || text.startsWith("No screen") || text.startsWith("Screen appears")) return text
         return if (text.length > 900) text.take(900) + "… (truncated)" else text
@@ -961,7 +961,7 @@ private fun setAlarm(target: String?): String {
             }.text
             text
         } catch (e: Exception) {
-            "Briefing unavailable right now, sir."
+            "Briefing unavailable right now."
         }
     }
 
@@ -973,7 +973,7 @@ private fun setAlarm(target: String?): String {
             }
             result.summary
         } catch (e: Exception) {
-            "Could not analyze the screen, sir."
+            "Could not analyze the screen."
         }
     }
 
@@ -1067,7 +1067,7 @@ private fun setAlarm(target: String?): String {
 
 
     private fun runEquipSuit(cmd: AssistantCommand): String {
-        return "Armor suits were removed from Jarvis, sir."
+        return "Armor suits were removed from Jarvis."
     }
 
 

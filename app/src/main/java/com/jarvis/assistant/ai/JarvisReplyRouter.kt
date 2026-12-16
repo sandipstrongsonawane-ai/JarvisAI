@@ -29,7 +29,7 @@ class JarvisReplyRouter(
     suspend fun reply(userText: String): Reply {
         val trimmed = userText.trim()
         if (trimmed.isEmpty()) {
-            return Reply("I didn’t catch that, sir.", Reply.Source.FALLBACK)
+            return Reply("I didn’t catch that.", Reply.Source.FALLBACK)
         }
 
         when (val off = offlineHandle(trimmed)) {
@@ -65,13 +65,13 @@ class JarvisReplyRouter(
         val e = error?.lowercase().orEmpty()
         return when {
             e.contains("api key") ->
-                "Online intelligence isn’t configured yet, sir. Device commands still work offline."
+                "Online intelligence isn’t configured yet. Device commands still work offline."
             e.contains("429") || e.contains("rate") ->
-                "I’m under heavy load at the moment, sir. Please try again shortly."
+                "I’m under heavy load at the moment. Please try again shortly."
             e.contains("network") || e.contains("unable") || e.contains("failed to connect") ->
-                "I can’t reach the network right now, sir. Offline commands remain available."
+                "I can’t reach the network right now. Offline commands remain available."
             else ->
-                "I’m afraid I couldn’t complete that request, sir."
+                "I’m afraid I couldn’t complete that request."
         }
     }
 }

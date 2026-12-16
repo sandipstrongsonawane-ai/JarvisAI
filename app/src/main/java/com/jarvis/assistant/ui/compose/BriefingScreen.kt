@@ -37,7 +37,7 @@ fun BriefingScreen(
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("Compiling…") }
-    var body by remember { mutableStateOf("Compiling status report, sir…") }
+    var body by remember { mutableStateOf("Compiling status report…") }
     var score by remember { mutableIntStateOf(0) }
     var pending by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -47,7 +47,7 @@ fun BriefingScreen(
 
     LaunchedEffect(tick) {
         loading = true
-        body = "Compiling status report, sir…"
+        body = "Compiling status report…"
         val result = withContext(Dispatchers.IO) {
             try {
                 BriefingHelper(context).build(includeWeather = true)
@@ -138,7 +138,7 @@ fun BriefingScreen(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Text(
-                    title.ifBlank { "Good day, sir." },
+                    title.ifBlank { "Good day." },
                     color = JColors.Text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,

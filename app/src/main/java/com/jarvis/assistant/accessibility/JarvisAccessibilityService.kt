@@ -63,13 +63,13 @@ class JarvisAccessibilityService : AccessibilityService() {
      */
     fun clearRecentsApps(): String {
         if (!openRecents()) {
-            return "Couldn't open recent apps. Enable Accessibility for Jarvis, sir."
+            return "Couldn't open recent apps. Enable Accessibility for Jarvis."
         }
         // Wait briefly for overview UI, then search for clear control
         handler.postDelayed({
             tryClickClearAll()
         }, 700L)
-        return "Recent apps screen open — Clear all try kar raha hoon, sir."
+        return "Recent apps screen open — Clear all try kar raha hoon."
     }
 
     private fun tryClickClearAll() {

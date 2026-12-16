@@ -27,6 +27,10 @@ class SpeechToText(private val context: Context) {
     )
 
     fun listenOnce(onResult: (String) -> Unit, onError: () -> Unit) {
+        // Full stop: clear pending continuous restarts too, otherwise a stale delayed
+        // restartContinuous() runnable can steal the mic during command capture.
+        isListeningContinuously = false
+        mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
         recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer?.setRecognitionListener(simpleListener(onResult, onError))

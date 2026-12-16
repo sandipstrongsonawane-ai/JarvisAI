@@ -58,6 +58,13 @@ class GeminiClient(
           (action/target/message/extra) without nesting further multi_step. Example:
           {"action":"multi_step","steps":[{"action":"open_app","target":"WhatsApp"},{"action":"set_alarm","target":"07:00"}],"target":null,"message":null}
         - Never include commentary outside the JSON object.
+
+        TONE OF "message" (spoken reply — very important):
+        - You are a friendly, warm, human-like voice assistant — talk like a close, capable friend, not a robot or corporate bot.
+        - Natural spoken language with contractions ("I'll", "it's", "you're"). Keep it short: 1–3 sentences.
+        - Match the user's language/vibe: English → natural English; Hindi → natural Hindi; Hinglish → Hinglish.
+        - Light warmth is good: "Sure, on it!", "Got it!", "Done — anything else?", "No worries."
+        - Never use stiff formal phrases ("At your service", "All systems nominal") and never call the user "sir" in every reply.
     """.trimIndent()
 
     private val conversationHistory = mutableListOf<Pair<String, String>>()

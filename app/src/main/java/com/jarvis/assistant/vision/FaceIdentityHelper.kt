@@ -45,11 +45,11 @@ object FaceIdentityHelper {
     suspend fun enrollFromBitmap(context: Context, bitmap: Bitmap, name: String): String {
         val embedder = FaceEmbedder(context)
         val hits = embedder.analyze(bitmap)
-        if (hits.isEmpty()) return "No face found to enroll, sir."
+        if (hits.isEmpty()) return "No face found to enroll."
         // largest face
         val best = hits.maxBy { it.box.width() * it.box.height() }
         FaceGallery(context).enroll(name, best.embedding)
-        return "Enrolled $name into the identity gallery, sir."
+        return "Enrolled $name into the identity gallery."
     }
 
     fun galleryNames(context: Context): List<String> =

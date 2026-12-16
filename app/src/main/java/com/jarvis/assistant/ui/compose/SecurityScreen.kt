@@ -110,9 +110,9 @@ fun SecurityScreen(
                     Text("Score ${r?.score ?: "—"}", color = JColors.Cyan, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                     val posture = when {
                         r == null -> "Scanning…"
-                        r.score >= 85 -> "Security posture is strong, sir."
-                        r.score >= 70 -> "Security posture is fair, sir."
-                        else -> "Security posture needs attention, sir."
+                        r.score >= 85 -> "Security posture is strong."
+                        r.score >= 70 -> "Security posture is fair."
+                        else -> "Security posture needs attention."
                     }
                     Text(posture, color = JColors.TextDim, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }

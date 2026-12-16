@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ReminderScheduler(private val context: Context) {
 
     fun scheduleInMinutes(minutes: Int, message: String): String {
-        if (minutes <= 0) return "Please specify a valid time, sir."
+        if (minutes <= 0) return "Please specify a valid time."
         val triggerAt = System.currentTimeMillis() + minutes * 60_000L
         val id = nextId.incrementAndGet()
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -35,11 +35,11 @@ class ReminderScheduler(private val context: Context) {
                 am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
             }
             val note = message.ifBlank { "your reminder" }
-            "Understood, sir. I'll remind you about $note in $minutes minutes."
+            "Understood. I'll remind you about $note in $minutes minutes."
         } catch (_: SecurityException) {
-            "Alarm permission is restricted, sir. Allow exact alarms in system settings."
+            "Alarm permission is restricted. Allow exact alarms in system settings."
         } catch (_: Exception) {
-            "I couldn't set that reminder, sir."
+            "I couldn't set that reminder."
         }
     }
 

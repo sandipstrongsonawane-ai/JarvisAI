@@ -65,13 +65,13 @@ class SecurityAdvisor(private val context: Context) {
         val summary = when {
             critical > 0 -> {
                 val plural = if (critical > 1) "s" else ""
-                "Security posture degraded, sir. $critical critical issue$plural require attention."
+                "Security posture degraded. $critical critical issue$plural require attention."
             }
             high > 0 -> {
                 val plural = if (high > 1) "s" else ""
                 "Security is acceptable but not optimal. $high high-priority item$plural to harden."
             }
-            score >= 85 -> "Security posture is strong, sir. Score $score, grade $grade."
+            score >= 85 -> "Security posture is strong. Score $score, grade $grade."
             else -> "Security score $score, grade $grade. A few improvements would tighten the perimeter."
         }
 

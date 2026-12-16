@@ -53,7 +53,7 @@ class VisionActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) startCamera()
-        else resultText.text = "Camera permission is required, sir."
+        else resultText.text = "Camera permission is required."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -179,18 +179,18 @@ class VisionActivity : AppCompatActivity() {
                                         if (ocr.isNotBlank() && ocr.length > 3 && !ocr.contains("No text", ignoreCase = true))
                                             append("Visible text: ").append(ocr.take(280).trim())
                                         if (length <= "Scene analysis. ".length)
-                                            append("I don't see clear labels, objects, faces, codes, or text in this frame, sir.")
+                                            append("I don't see clear labels, objects, faces, codes, or text in this frame.")
                                     }.trim()
                                 }
                                 
                                 "identify", "identity", "who" -> {
                                     val bmp = imageProxyToBitmap(image)
                                     if (bmp == null) {
-                                        "Couldn't read camera frame, sir."
+                                        "Couldn't read camera frame."
                                     } else {
                                         val ids = FaceIdentityHelper.identify(this@VisionActivity, bmp)
                                         if (ids.isEmpty()) {
-                                            "No face in frame, sir."
+                                            "No face in frame."
                                         } else {
                                             ids.joinToString(" ") {
                                                 if (it.known) "Identity ${it.label}, ${it.detail}."
@@ -203,7 +203,7 @@ class VisionActivity : AppCompatActivity() {
                                     val name = intent.getStringExtra("enroll_name") ?: "User"
                                     val bmp = imageProxyToBitmap(image)
                                     if (bmp == null) {
-                                        "Couldn't read camera frame, sir."
+                                        "Couldn't read camera frame."
                                     } else {
                                         FaceIdentityHelper.enrollFromBitmap(this@VisionActivity, bmp, name)
                                     }

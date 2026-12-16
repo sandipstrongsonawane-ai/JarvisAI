@@ -376,18 +376,8 @@ class AssistantForegroundService : Service() {
             android.widget.Toast.makeText(this, "Listening…", android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {}
 
-        // Siri-style ack — then wait for TTS before STT (long listen window still applies)
-        val ack = try {
-            val sm = SettingsManager(this)
-            val name = sm.getUserName().trim().lowercase()
-            when {
-                name in listOf("ma'am", "madam", "mam", "miss", "mrs", "ms") -> "Yes ma'am"
-                name.endsWith("a") || name in listOf("priya", "neha", "anjali", "riya", "shreya", "kavya") -> "Yes ma'am"
-                else -> "Yes sir"
-            }
-        } catch (_: Exception) {
-            "Yes sir"
-        }
+        // Friendly ack — then wait for TTS before STT (long listen window still applies)
+        val ack = "Yes? I'm listening."
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
         try { tts.speak(ack) } catch (_: Exception) {}
@@ -473,7 +463,7 @@ class AssistantForegroundService : Service() {
             // instead when the reply is a code block or unusually long, while the full
             // text still reaches the screen via onResponse() above.
             val speechText = if (resultText.contains("```") || resultText.length > 400) {
-                "I've displayed the full details on screen for your review, sir."
+                "I've displayed the full details on screen for your review."
             } else {
                 resultText
             }
@@ -508,7 +498,7 @@ class AssistantForegroundService : Service() {
             append(mem)
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
-            append("\nRespond as JARVIS: anticipate needs, be precise, stay in character.")
+            append("\nRespond as Jarvis: friendly, warm, natural spoken language, like a close friend who is great with phones. Never robotic or overly formal.")
         }
     }
 
@@ -596,7 +586,7 @@ class AssistantForegroundService : Service() {
             sb.append("Weather and news unavailable offline. ")
         }
 
-        sb.append("All systems are nominal. How may I assist you?")
+        sb.append("Everything's all set. What would you like to do?")
         return sb.toString()
     }
 
@@ -626,7 +616,7 @@ class AssistantForegroundService : Service() {
                     if (i < segments.lastIndex) kotlinx.coroutines.delay(650)
                 }
                 val summary = buildString {
-                    append("Executed ${segments.size} steps, sir. ")
+                    append("Executed ${segments.size} steps. ")
                     replies.forEachIndexed { i, r ->
                         append("Step ${i + 1}: ")
                         append(r.trim().trimEnd('.'))
@@ -644,7 +634,7 @@ class AssistantForegroundService : Service() {
             val sample = withContext(Dispatchers.IO) { voiceAuth.captureSample() }
             val passed = sample != null && voiceAuth.verify(sample)
             if (!passed) {
-                return "Voice authentication failed, sir. The command was not executed. Please try again." to false
+                return "Voice authentication failed. The command was not executed. Please try again." to false
             }
             voiceSessionVerified = true
         }
@@ -698,14 +688,14 @@ class AssistantForegroundService : Service() {
                 } catch (e: Exception) {
                     val hint = groq?.error.orEmpty()
                     if (hint.contains("API key", ignoreCase = true)) {
-                        "Cloud intelligence is not configured, sir. On-device commands remain fully operational." to true
+                        "Cloud intelligence is not configured. On-device commands remain fully operational." to true
                     } else {
-                        "I was unable to reach external systems, sir. Please try an on-device command." to true
+                        "I was unable to reach external systems. Please try an on-device command." to true
                     }
                 }
             }
         } else {
-            "I'm currently offline and lack a local protocol for that request, sir." to false
+            "I'm currently offline and lack a local protocol for that request." to false
         }
 
         offlineBrain.recordInteraction()
@@ -722,18 +712,18 @@ class AssistantForegroundService : Service() {
         val fileName = FileFinder.extractFileName(speech) ?: return null
 
         if (!FileFinder.hasStorageAccess()) {
-            return "I need storage access to read files, sir. Please grant \"All files access\" " +
+            return "I need storage access to read files. Please grant \"All files access\" " +
                 "for Jarvis in Settings, then try again."
         }
         if (!networkStatus.isOnline()) {
-            return "I found that you mean a file, sir, but reading it needs the cloud brain and I'm offline right now."
+            return "I found that you mean a file, but reading it needs the cloud brain and I'm offline right now."
         }
 
         val file = withContext(Dispatchers.IO) { FileFinder.findFile(fileName) }
-            ?: return "I couldn't find a file named \"$fileName\" on this device, sir."
+            ?: return "I couldn't find a file named \"$fileName\" on this device."
 
         val content = withContext(Dispatchers.IO) { FileFinder.readTextCapped(file) }
-            ?: return "I found \"$fileName\" but couldn't read it, sir — it may not be a text file."
+            ?: return "I found \"$fileName\" but couldn't read it — it may not be a text file."
 
         val combined = buildString {
             append("The user said: \"").append(speech).append("\"\n\n")
@@ -751,7 +741,7 @@ class AssistantForegroundService : Service() {
         return if (result != null && result.ok && result.text.isNotBlank()) {
             result.text
         } else {
-            "I found the file but couldn't process it right now, sir."
+            "I found the file but couldn't process it right now."
         }
     }
 

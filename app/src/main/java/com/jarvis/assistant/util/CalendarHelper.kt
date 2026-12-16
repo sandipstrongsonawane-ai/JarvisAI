@@ -53,9 +53,9 @@ class CalendarHelper(private val context: Context) {
     }
 
     fun formatBrief(limit: Int = 2): String {
-        if (!hasPermission()) return "Calendar permission is not granted, sir."
+        if (!hasPermission()) return "Calendar permission is not granted."
         val events = nextEvents(limit)
-        if (events.isEmpty()) return "No upcoming events on the calendar, sir."
+        if (events.isEmpty()) return "No upcoming events on the calendar."
         val fmt = SimpleDateFormat("EEE h:mm a", Locale.getDefault())
         return events.joinToString(" ") { e ->
             val whenStr = fmt.format(Date(e.startMs))
