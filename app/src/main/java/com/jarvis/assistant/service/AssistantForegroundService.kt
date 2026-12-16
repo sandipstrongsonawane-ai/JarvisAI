@@ -1363,7 +1363,11 @@ class AssistantForegroundService : Service() {
 
         val command = if (geminiKey.isNotBlank()) {
             try {
+                // lastCallFailed means every Gemini model failed (503/429/400...) —
+                // treat it as no answer so the Groq fallback below runs instead of
+                // speaking Gemini's error text.
                 gemini.getCommand(speech, buildJarvisContext(speech))
+                    .takeIf { !gemini.lastCallFailed }
             } catch (e: Exception) {
                 android.util.Log.e("JarvisService", "Gemini failed: ${e.message}")
                 null

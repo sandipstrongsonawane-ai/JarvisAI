@@ -201,8 +201,18 @@ class GeminiClient(
 
     private val conversationHistory = mutableListOf<Pair<String, String>>()
 
+    /**
+     * True when the last [getCommand] could not get any model to answer (503/429/400 on
+     * every model, empty answers, ...). Callers use this to switch to the Groq fallback
+     * instead of speaking Gemini's error message.
+     */
+    @Volatile
+    var lastCallFailed: Boolean = false
+        private set
+
     suspend fun getCommand(userSpeech: String, context: String? = null): AssistantCommand =
         withContext(Dispatchers.IO) {
+        lastCallFailed = false
         // Build the request from history + this turn WITHOUT mutating history yet:
         // a failed turn must not leave a dangling "user" entry (two user turns in a
         // row is what Gemini answers with 400 INVALID_ARGUMENT on the next request).
@@ -319,6 +329,8 @@ class GeminiClient(
             }
         }
 
+        // Every model failed: let the caller fall back (Groq) instead of speaking this.
+        lastCallFailed = true
         return@withContext AssistantCommand(
             action = "reply",
             message = if (lastCode != 0) describeFailure(lastCode, lastReason, "Gemini")
