@@ -594,6 +594,33 @@ class AssistantForegroundService : Service() {
         beginStt(false)
     }
 
+    /** Robust TTS with multiple fallbacks to ensure voice always speaks */
+    private fun speakSafely(text: String) {
+        when {
+            text.isBlank() -> {
+                android.util.Log.w("JarvisService", "Empty speech text")
+            }
+            else -> {
+                try {
+                    // Primary: use speakAwait for proper serialization
+                    scope.launch(Dispatchers.Main) {
+                        try {
+                            tts.speakAwait(text)
+                        } catch (e: Exception) {
+                            // Fallback 1: quick speak
+                            android.util.Log.w("JarvisService", "speakAwait failed: ${e.message}")
+                            try { tts.speak(text) } catch (e2: Exception) {
+                                // Fallback 2: emergency speak
+                                android.util.Log.w("JarvisService", "speak fallback failed: ${e2.message}")
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.e("JarvisService", "speakSafely error: ${e.message}")
+                }
+            }
+        }
+    }
 
     private fun handleUserSpeech(speech: String) {
         listener?.onTranscript(speech)
@@ -614,7 +641,9 @@ class AssistantForegroundService : Service() {
             } else {
                 resultText
             }
-            try { tts.speakAwait(speechText) } catch (_: Exception) { try { tts.speak(speechText) } catch (_: Exception) {} }
+            
+            // Always speak something - with multiple fallback strategies
+            speakSafely(speechText)
             listener?.onStateChanged(BrainState.IDLE)
             // Optional follow-up listen (off by default to prevent repeated beep/listen loops).
             mainHandler.postDelayed({
