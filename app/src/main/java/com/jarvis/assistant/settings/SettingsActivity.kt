@@ -400,6 +400,19 @@ class SettingsActivity : AppCompatActivity() {
                 toast(if (now) "Auto follow-up enabled (may cause beeps on some phones)." else "Auto follow-up disabled.")
             }
             addView(followUpBtn)
+
+            addView(bodyText("Barge-in: Jarvis bolte time beech me bolo to reply ruk jayega aur mic khul jayega (Maya style)."))
+            val bargeInStatus = bodyText(if (settings.getBargeIn()) "Barge-in: ENABLED" else "Barge-in: DISABLED")
+            addView(bargeInStatus)
+            lateinit var bargeInBtn: Button
+            bargeInBtn = hudButton(if (settings.getBargeIn()) "DISABLE BARGE-IN" else "ENABLE BARGE-IN") {
+                val now = !settings.getBargeIn()
+                settings.setBargeIn(now)
+                bargeInStatus.text = if (now) "Barge-in: ENABLED" else "Barge-in: DISABLED"
+                bargeInBtn.text = if (now) "DISABLE BARGE-IN" else "ENABLE BARGE-IN"
+                toast(if (now) "Barge-in enabled. Restart app to apply." else "Barge-in disabled.")
+            }
+            addView(bargeInBtn)
         })
 
         root.addView(sectionCard {

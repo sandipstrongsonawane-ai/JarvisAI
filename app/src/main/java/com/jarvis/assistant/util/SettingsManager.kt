@@ -92,6 +92,11 @@ class SettingsManager(context: Context) {
     fun setAutoFollowUpListen(enabled: Boolean) =
         prefs.edit().putBoolean("auto_follow_up_listen_v1", enabled).apply()
 
+    /** Maya-style barge-in: talk over Jarvis to interrupt its reply (default on). */
+    fun getBargeIn(): Boolean = prefs.getBoolean("barge_in_v1", true)
+    fun setBargeIn(enabled: Boolean) =
+        prefs.edit().putBoolean("barge_in_v1", enabled).apply()
+
     fun getActiveSuitId(): String = prefs.getString("active_suit_id", "mark_1") ?: "mark_1"
     fun setActiveSuitId(id: String) = prefs.edit().putString("active_suit_id", id).apply()
     fun getSystemMode(): String = prefs.getString("system_mode", "BALANCED") ?: "BALANCED"

@@ -98,6 +98,17 @@ class AssistantForegroundService : Service() {
         android.util.Log.i("JarvisService", "Clap wake skipped (no background mic)")
         try { clapDetector.stop() } catch (_: Exception) {}
         tts = TextToSpeechHelper(this)
+        // Maya-style barge-in: talking over Jarvis interrupts the reply and opens the mic.
+        if (com.jarvis.assistant.util.SettingsManager(this).getBargeIn()) {
+            tts.onBargeIn = {
+                android.util.Log.i("JarvisService", "Barge-in — reply interrupted, listening")
+                mainHandler.post {
+                    try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
+                    listener?.onStateChanged(BrainState.LISTENING)
+                    startListeningCycle()
+                }
+            }
+        }
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
         executor = CommandExecutor(this)

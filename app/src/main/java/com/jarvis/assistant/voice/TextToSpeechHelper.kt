@@ -31,6 +31,10 @@ class TextToSpeechHelper(context: Context) {
     private val androidReady = AtomicBoolean(false)
     private var pending: String? = null
 
+    /** Maya-style barge-in: user talks over Jarvis -> interrupt TTS, open mic. */
+    private val bargeIn = BargeInDetector(app)
+    var onBargeIn: (() -> Unit)? = null
+
     init {
         androidTts = TextToSpeech(app) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -47,9 +51,13 @@ class TextToSpeechHelper(context: Context) {
         }
         androidTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                // Utterance finished — no more barge-in window.
+                bargeIn.stop()
+            }
             override fun onError(utteranceId: String?) {
                 Log.e(TAG, "Android TTS utterance error")
+                bargeIn.stop()
             }
         })
         if (piper.isReady) Log.i(TAG, "Piper available")
@@ -64,6 +72,9 @@ class TextToSpeechHelper(context: Context) {
             .trim()
         if (cleaned.isEmpty()) return
 
+        // Open the barge-in window while Jarvis speaks (Maya-style interrupt).
+        startBargeInWindow()
+
         // 1. ElevenLabs first when configured (cloud voice, best quality)
         if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
             scope.launch {
@@ -73,6 +84,7 @@ class TextToSpeechHelper(context: Context) {
                     Log.e(TAG, "ElevenLabs error: ${e.message}")
                     false
                 }
+                bargeIn.stop()
                 if (ok) {
                     Log.i(TAG, "Spoke via ElevenLabs")
                 } else {
@@ -85,6 +97,14 @@ class TextToSpeechHelper(context: Context) {
 
         // 2. Local engines (Piper → Android TTS)
         speakLocal(cleaned)
+    }
+
+    private fun startBargeInWindow() {
+        val cb = onBargeIn ?: return
+        bargeIn.start {
+            try { stop() } catch (_: Exception) {}
+            cb()
+        }
     }
 
     private fun speakLocal(cleaned: String) {
@@ -152,6 +172,7 @@ class TextToSpeechHelper(context: Context) {
     }
 
     fun stop() {
+        bargeIn.stop()
         try { elevenLabs.stop() } catch (_: Exception) {}
         try { piper.stop() } catch (_: Exception) {}
         try { androidTts?.stop() } catch (_: Exception) {}
