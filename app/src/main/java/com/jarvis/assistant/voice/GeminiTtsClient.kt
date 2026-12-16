@@ -51,6 +51,16 @@ class GeminiTtsClient(private val context: Context) {
     val isConfigured: Boolean
         get() = apiKey().isNotBlank()
 
+    /**
+     * Persona-matched voice: girlfriend/friend -> Aoede (warm breezy),
+     * professional -> Kore (firm), funny -> Puck (upbeat).
+     */
+    private fun voiceName(): String = when (settings.getPersona()) {
+        "professional" -> "Kore"
+        "funny" -> "Puck"
+        else -> "Aoede"
+    }
+
     private fun apiKey(): String {
         val fromSettings = settings.getGeminiApiKey().trim()
         val raw = if (fromSettings.isNotEmpty()) fromSettings else BuildConfig.GEMINI_API_KEY.trim()
@@ -324,7 +334,7 @@ class GeminiTtsClient(private val context: Context) {
                 languageFor(text)?.let { put("languageCode", it) }
                 put("voiceConfig", JSONObject().apply {
                     put("prebuiltVoiceConfig", JSONObject().apply {
-                        put("voiceName", VOICE_NAME)
+                        put("voiceName", voiceName())
                     })
                 })
             })
@@ -496,8 +506,6 @@ class GeminiTtsClient(private val context: Context) {
         private const val TAG = "GeminiTTS"
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
         private val JSON = "application/json; charset=utf-8".toMediaType()
-        // "Aoede" is a warm, natural female voice in Gemini TTS.
-        private const val VOICE_NAME = "Aoede"
         private val MODELS = listOf(
             // GA TTS models (v1beta): 130+ languages incl. Hindi, accept languageCode
             // for a proper Indian accent, and stream raw PCM on :streamGenerateContent.

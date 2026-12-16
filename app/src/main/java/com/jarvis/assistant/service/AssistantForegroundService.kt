@@ -118,7 +118,7 @@ class AssistantForegroundService : Service() {
         com.jarvis.assistant.notifications.JarvisNotificationListener.onIncomingMessage =
             { appLabel, from, body, _pkg ->
                 val sm = com.jarvis.assistant.util.SettingsManager(this)
-                if (sm.getAnnounceNotifications()) {
+                if (sm.getAnnounceNotifications() && !sm.getAsleep()) {
                 val short = if (body.length > 140) body.take(140) + "…" else body
                 val who = from.ifBlank { appLabel }
                 val msg = "$appLabel pe $who ka message aaya: $short"
@@ -146,7 +146,8 @@ class AssistantForegroundService : Service() {
         executor = CommandExecutor(this)
         gemini = GeminiClient(
             apiKey = BuildConfig.GEMINI_API_KEY,
-            runtimeApiKeyProvider = { SettingsManager(this).getGeminiApiKey() }
+            runtimeApiKeyProvider = { SettingsManager(this).getGeminiApiKey() },
+            personaProvider = { SettingsManager(this).getPersona() }
         )
         networkStatus = NetworkStatusManager(this)
         weatherClient = WeatherClient(BuildConfig.OPENWEATHER_API_KEY)
@@ -392,6 +393,8 @@ class AssistantForegroundService : Service() {
     }
 
     fun startListeningCycle() {
+        // An explicit listen (wake word, mic button) also pulls Jarvis out of sleep.
+        try { SettingsManager(this).setAsleep(false) } catch (_: Exception) {}
         val now = System.currentTimeMillis()
         // Allow re-tap after 1.5s (old 8s gate blocked reactor retries)
         if (listenCycleRunning && now - lastListenCycleMs < 1500L) {
@@ -536,7 +539,10 @@ class AssistantForegroundService : Service() {
             // Optional follow-up listen (off by default to prevent repeated beep/listen loops).
             mainHandler.postDelayed({
                 val sm = SettingsManager(this@AssistantForegroundService)
-                if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
+                if (sm.getAsleep()) {
+                    // Sleeping: only the light on-device wake engine may run.
+                    resumeWakeSoon(1200L)
+                } else if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
                     startFollowUpListen()
                 } else {
                     val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
@@ -573,6 +579,161 @@ class AssistantForegroundService : Service() {
                 "DEFAULT LANGUAGE IS HINDI — mirror the user's language (Marathi -> Marathi, " +
                 "English -> English, Hinglish -> Hinglish). No 'sir'. No urgency.")
         }
+    }
+
+    // ---------------------------------------------------------------- sleep/wake
+
+    /**
+     * "so jao" -> sleep (conversation mic off, on-device "Hey Jarvis" wake stays
+     * armed so the battery still gets a break). "uth jao" -> wake. Any other
+     * input while asleep (e.g. typing in the app) also wakes it up.
+     */
+    private fun sleepWakeIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        val sm = SettingsManager(this)
+        val wakeWords = listOf("uth jao", "jaag jao", "jaag gayi", "wake up", "utha do", "utth ja", "jaag")
+        val sleepWords = listOf(
+            "so jao", "so ja", "ja sone", "sona hai", "sleep karo", "good night",
+            "goodnight", "sone do", "so jao jarvis"
+        )
+        if (sm.getAsleep()) {
+            return if (wakeWords.any { s.contains(it) }) {
+                sm.setAsleep(false)
+                "Haan, jaag gayi hoon. Bolo, kya karna hai?"
+            } else {
+                // Any other speech/text means the user is back — wake silently
+                // and let the normal pipeline handle the request.
+                sm.setAsleep(false)
+                null
+            }
+        }
+        if (sleepWords.any { s.contains(it) }) {
+            sm.setAsleep(true)
+            // Keep the light wake engine alive so "Hey Jarvis" can wake it up.
+            mainHandler.post {
+                try {
+                    if (SettingsManager(this).getWakeWordEnabled() &&
+                        SettingsManager(this).getBackgroundListen()
+                    ) startWakeWordListening()
+                } catch (_: Exception) {}
+            }
+            return "Theek hai, so rahi hoon. Uthne ke liye bolo \"Hey Jarvis\" ya app khol do."
+        }
+        return null
+    }
+
+    // ----------------------------------------------------------- personalities
+
+    /** One-line persona switch: "GF mode", "professional mode", "funny mode", "friend mode". */
+    private fun personaIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        val sm = SettingsManager(this)
+        val target = when {
+            listOf("gf mode", "girlfriend mode", "gf wali", "girlfriend wali", "pyaar wali baat")
+                .any { s.contains(it) } -> "girlfriend"
+            listOf("professional mode", "official mode", "formal mode", "business mode")
+                .any { s.contains(it) } -> "professional"
+            listOf("funny mode", "mazedaar mode", "joke mode", "comedy mode", "hasao mode")
+                .any { s.contains(it) } -> "funny"
+            listOf("friend mode", "normal mode", "apna purana wala", "normal wala baat")
+                .any { s.contains(it) } -> "friend"
+            else -> return null
+        }
+        sm.setPersona(target)
+        return when (target) {
+            "girlfriend" -> "Theek hai jaan, ab GF mode me hoon — thoda pyaar se baat karenge."
+            "professional" -> "Professional mode on. Crisp aur to the point — bolo."
+            "funny" -> "Arre wah, funny mode! Ab thodi masti bhi hogi."
+            else -> "Wapas normal friend mode. Bolo, kya karna hai?"
+        }
+    }
+
+    // --------------------------------------------------------------- routines
+
+    /**
+     * Save / run / list / delete named routines ("subah ka routine").
+     * Saving needs the Gemini brain to turn the sentence into steps; running is
+     * fully local from the saved store.
+     */
+    private suspend fun routineIfAsked(speech: String): String? {
+        val s = speech.lowercase().trim()
+        if (!s.contains("routine")) return null
+        val store = com.jarvis.assistant.util.RoutineStore(this)
+
+        val isDelete = listOf("bhool jao", "bhool ja", "delete", "hata do", "mita do", "remove")
+            .any { s.contains(it) }
+        val isList = listOf("kaun sa", "kaun se", "kaun sa sa", "list", "sabhi routine", "kya kya")
+            .any { s.contains(it) }
+        val isSave = listOf("yaad rakh", "yaad karo", "save", "remember", "bana do", "yaad rakhna")
+            .any { s.contains(it) }
+        val isRun = listOf("chalao", "chala do", "chala de", "chalau", "run", "chala")
+            .any { s.contains(it) }
+
+        if (isDelete) {
+            val name = routineName(s) ?: return null
+            return if (store.delete(name)) "Routine '$name' bhool gayi."
+            else "Asa koi routine save nahi hai."
+        }
+        if (isList) {
+            val names = store.list()
+            return if (names.isEmpty()) "Abhi koi saved routine nahi hai. Bolo: yaad rakh <naam> routine — steps."
+            else "Saved routines: ${names.joinToString(", ")}."
+        }
+        if (isSave) {
+            val name = routineName(s)?.takeIf { it.isNotBlank() } ?: "my routine"
+            val cmd = try { gemini.getCommand(speech) } catch (_: Exception) { null }
+            val steps = when {
+                cmd?.action == "multi_step" && !cmd.steps.isNullOrEmpty() -> cmd.steps!!
+                cmd != null && cmd.action.isNotBlank() && cmd.action != "reply" &&
+                    ActionType.fromKey(cmd.action) != ActionType.UNKNOWN -> listOf(cmd)
+                else -> null
+            }
+            if (steps == null) {
+                return "Routine samajh nahi aaya. Aise bolo: yaad rakh subah ka routine — " +
+                    "flashlight on, phir volume 50, phir weather batao."
+            }
+            store.save(name, steps)
+            return "Routine '$name' yaad rakh liya — ${steps.size} step. " +
+                "Chalane ke liye bolo: $name routine chalao."
+        }
+        if (isRun) {
+            val name = routineName(s) ?: return null
+            val steps = store.load(name)
+                ?: return "Aisa routine nahi mila: $name. Pehle bolo — yaad rakh $name routine."
+            val out = try {
+                executor.execute(
+                    com.jarvis.assistant.model.AssistantCommand(action = "multi_step", steps = steps)
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("JarvisService", "Routine failed: ${e.message}")
+                "Routine me ek step fail ho gaya."
+            }
+            return out.ifBlank { "Routine chala diya: $name." }
+        }
+        return null
+    }
+
+    /** "subah ka routine chalao" / "yaad rakh subah ka routine: ..." -> "subah ka" */
+    private fun routineName(s: String): String? {
+        val idx = s.indexOf("routine")
+        if (idx < 0) return null
+        val drop = setOf(
+            "yaad", "rakh", "rakhna", "karo", "kar", "save", "karo.", "remember", "mera", "apna",
+            "is", "iska", "us", "wo", "wah", "ye", "yeh", "ka", "ki", "ke", "ko", "se", "me",
+            "chalao", "chala", "do", "de", "chala do", "run", "bhool", "jao", "delete", "hata",
+            "mita", "remove", "list", "kaun", "sa", "se", "sabhi", "kya", "the", "aaj", "kal"
+        )
+        fun clean(part: String): String = part
+            .replace(Regex("[:\\-–,]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() && it !in drop }
+            .joinToString(" ")
+            .trim()
+
+        val before = clean(s.substring(0, idx))
+        if (before.isNotBlank()) return before
+        val after = clean(s.substring(idx + "routine".length))
+        return after.ifBlank { null }
     }
 
     /**
@@ -773,6 +934,19 @@ class AssistantForegroundService : Service() {
         // Checked before the offline brain so a filename like "upi_osint.py" isn't
         // misread as a "check <contact>"-style command.
         fileCommandReplyIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to true
+        }
+
+        sleepWakeIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to false
+        }
+        personaIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to false
+        }
+        routineIfAsked(speech)?.let {
             offlineBrain.recordInteraction()
             return it to true
         }

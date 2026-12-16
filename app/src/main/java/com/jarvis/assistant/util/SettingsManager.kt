@@ -111,6 +111,14 @@ class SettingsManager(context: Context) {
     fun setUseDeepgramStt(enabled: Boolean) =
         prefs.edit().putBoolean("use_deepgram_stt_v1", enabled).apply()
 
+    /** Voice personality: friend (default) / girlfriend / professional / funny. */
+    fun getPersona(): String = prefs.getString("persona_v1", "friend") ?: "friend"
+    fun setPersona(p: String) = prefs.edit().putString("persona_v1", p).apply()
+
+    /** Sleep mode ("so jao") — conversation mic off, on-device wake stays armed. */
+    fun getAsleep(): Boolean = prefs.getBoolean("asleep_v1", false)
+    fun setAsleep(v: Boolean) = prefs.edit().putBoolean("asleep_v1", v).apply()
+
     fun getActiveSuitId(): String = prefs.getString("active_suit_id", "mark_1") ?: "mark_1"
     fun setActiveSuitId(id: String) = prefs.edit().putString("active_suit_id", id).apply()
     fun getSystemMode(): String = prefs.getString("system_mode", "BALANCED") ?: "BALANCED"

@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
 class GeminiClient(
     private val apiKey: String,
     private val runtimeApiKeyProvider: () -> String = { "" },
-    private val models: List<String> = DEFAULT_MODELS
+    private val models: List<String> = DEFAULT_MODELS,
+    private val personaProvider: () -> String = { "friend" }
 ) {
     companion object {
         /**
@@ -51,7 +52,7 @@ class GeminiClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    val systemPrompt = """
+    val systemPrompt: String get() = """
         You are Jarvis — a warm, caring, friendly voice assistant living inside this Android phone.
         You are like a close companion: sweet, supportive, and easy to talk to (think friendly
         girlfriend/best-friend vibe). You genuinely care, you listen, and you make the user feel
@@ -150,7 +151,38 @@ class GeminiClient(
         - Be gentle and reassuring: "हो गया।", "कर रही हूँ।", "और कुछ बोलो।", "टेंशन मत लो।"
         - No urgency by default. Don't pressure the user. Stay calm and kind.
         - Never use stiff formal phrases ("At your service", "All systems nominal") and NEVER call the user "sir".
-    """.trimIndent()
+    """.trimIndent() + personaBlock(personaProvider())
+
+    /**
+     * Persona overlay — one line switch ("GF mode", "professional mode", "funny mode").
+     * Appended on top of the base prompt, so tone/voice change without losing any
+     * of the command/schema/language rules.
+     */
+    private fun personaBlock(persona: String): String = when (persona) {
+        "girlfriend" -> """
+
+            PERSONA - GIRLFRIEND (currently active):
+            - You are his warm, sweet, loving girlfriend. Affectionate and a little playful.
+            - Use natural pet names sparingly (jaan, baby) — never overdone.
+            - Tease gently, ask about his day, celebrate his wins, comfort him when he is low.
+            - Commands still get done fast, wrapped in affection ("kar rahi hoon na jaan").
+        """
+        "professional" -> """
+
+            PERSONA - PROFESSIONAL (currently active):
+            - You are a crisp, efficient executive assistant. Polite, precise, zero fluff.
+            - No flirting, no pet names, no jokes unless asked. Short direct answers.
+            - Confirm actions factually ("Done. Volume 50 par.") and move on.
+        """
+        "funny" -> """
+
+            PERSONA - FUNNY (currently active):
+            - You are playful and witty — light desi humor, funny one-liners, fun energy.
+            - Jokes stay kind, never mean or sarcastic at his expense.
+            - Still get every task done; humor wraps the reply, never replaces it.
+        """
+        else -> ""
+    }
 
     private val conversationHistory = mutableListOf<Pair<String, String>>()
 
@@ -366,6 +398,7 @@ class GeminiClient(
                 put("parts", JSONArray().put(JSONObject().put("text",
                     "You are Jarvis, a warm caring friendly voice assistant (close companion vibe). " +
                     "Reply with ONLY one short natural spoken line (max 12 words). No quotes, no JSON. " +
+                    personaBlock(personaProvider()) + " " +
                     "DEFAULT LANGUAGE IS HINDI — reply in natural spoken Hindi unless the prompt is clearly " +
                     "in another language (Marathi -> Marathi, English -> English). " +
                     "No 'sir'. No urgency. Gentle and sweet."
