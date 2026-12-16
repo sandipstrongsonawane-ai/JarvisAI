@@ -581,6 +581,34 @@ class AssistantForegroundService : Service() {
         }
     }
 
+    // ------------------------------------------------------------ screen context
+
+    /**
+     * Screen context auto — "screen pe kya hai", "ye kya hai", "kya likha hai" ->
+     * Jarvis actually looks at the screen (accessibility OCR text, or a screenshot
+     * + vision summary when it's a "what is this" question). Works even offline.
+     */
+    private suspend fun screenIfAsked(speech: String): String? {
+        val s = speech.lowercase()
+        val wantsText = listOf(
+            "screen pe kya likha", "screen par kya likha", "screen pe kya hai",
+            "screen par kya hai", "read screen", "screen padho", "kya likha hai",
+            "screen pe kya", "screen par kya", "what's on my screen", "what is on my screen"
+        ).any { s.contains(it) }
+        val wantsVision = listOf(
+            "ye kya hai", "yeh kya hai", "kya dikh raha", "kya dikh rahi",
+            "screen analyze", "screen samjho", "is screen ko samjho", "what am i looking at"
+        ).any { s.contains(it) }
+        if (!wantsText && !wantsVision) return null
+        val cmd = com.jarvis.assistant.model.AssistantCommand(
+            action = if (wantsVision) "analyze_screen" else "read_screen"
+        )
+        return try { executor.execute(cmd) } catch (e: Exception) {
+            android.util.Log.e("JarvisService", "Screen read failed: ${e.message}")
+            "Screen abhi read nahi ho pa rahi — accessibility on hai na?"
+        }
+    }
+
     // ---------------------------------------------------------------- sleep/wake
 
     /**
@@ -681,7 +709,7 @@ class AssistantForegroundService : Service() {
         }
         if (isSave) {
             val name = routineName(s)?.takeIf { it.isNotBlank() } ?: "my routine"
-            val cmd = try { gemini.getCommand(speech) } catch (_: Exception) { null }
+            val cmd = try { gemini.getCommand(speech, buildJarvisContext(speech)) } catch (_: Exception) { null }
             val steps = when {
                 cmd?.action == "multi_step" && !cmd.steps.isNullOrEmpty() -> cmd.steps!!
                 cmd != null && cmd.action.isNotBlank() && cmd.action != "reply" &&
@@ -699,6 +727,11 @@ class AssistantForegroundService : Service() {
         if (isRun) {
             val name = routineName(s) ?: return null
             val steps = store.load(name)
+                ?: com.jarvis.assistant.util.MacroStore(this).findMatch(name)?.steps?.map {
+                    com.jarvis.assistant.model.AssistantCommand(
+                        action = it.action, target = it.target, message = it.message
+                    )
+                }
                 ?: return "Aisa routine nahi mila: $name. Pehle bolo — yaad rakh $name routine."
             val out = try {
                 executor.execute(
@@ -950,6 +983,10 @@ class AssistantForegroundService : Service() {
             offlineBrain.recordInteraction()
             return it to true
         }
+        screenIfAsked(speech)?.let {
+            offlineBrain.recordInteraction()
+            return it to true
+        }
 
         suspend fun callOffline(): String? = try {
             offlineBrain.handle(speech)
@@ -1017,7 +1054,7 @@ class AssistantForegroundService : Service() {
 
         val command = if (geminiKey.isNotBlank()) {
             try {
-                gemini.getCommand(speech)
+                gemini.getCommand(speech, buildJarvisContext(speech))
             } catch (e: Exception) {
                 android.util.Log.e("JarvisService", "Gemini failed: ${e.message}")
                 null

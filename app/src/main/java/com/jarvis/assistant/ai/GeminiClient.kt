@@ -76,7 +76,7 @@ class GeminiClient(
         no prose, no markdown fences, matching this exact schema:
 
         {
-          "action": "open_app | close_app | clear_recents | install_app | uninstall_app | call | send_sms | whatsapp_message | telegram_message | toggle_setting | set_volume | media_control | play_media | set_alarm | set_timer | open_clock | stopwatch | open_vision | web_search | screenshot | read_screen | analyze_screen | lock_app | unlock_app | set_pin | search_sms | search_photos | search_mail | notif_summary | notif_reply | now_playing | create_event | calendar_next | device_status | briefing | remember | recall | debrief | rewrite_text | open_url | multi_step | reply",
+          "action": "open_app | close_app | clear_recents | install_app | uninstall_app | call | send_sms | whatsapp_message | telegram_message | toggle_setting | set_volume | media_control | play_media | set_alarm | set_timer | open_clock | stopwatch | open_vision | web_search | screenshot | read_screen | analyze_screen | lock_app | unlock_app | set_pin | search_sms | search_photos | search_mail | notif_summary | notif_reply | now_playing | create_event | calendar_next | device_status | briefing | remember | recall | debrief | rewrite_text | open_url | multi_step | reply | focus_mode | set_reminder | whatsapp_call | read_clipboard | open_clipboard_link",
           "target": "string or null - app name / contact name / setting name / volume level / media action / time / duration",
           "message": "string or null - sms body, or the spoken reply text for the user",
           "extra": {"key": "value"}
@@ -133,6 +133,14 @@ class GeminiClient(
         - RECENT NOTIFICATIONS AND CALLS are listed in the conversation context. When the user
           asks "kisne message/call kiya" or "last message padho", answer from that context with
           "reply" - do NOT invent senders.
+        - "focus_mode" target = "on" / "off" / "status" — DND/focus toggle.
+        - "set_reminder" target = minutes from now (number as string), message = what to remind.
+        - "whatsapp_call" target = contact name; message = "video" for a video call, else voice.
+        - "read_clipboard" (no args) reads clipboard aloud; "open_clipboard_link" opens a URL
+          found in the clipboard.
+        - MEMORY AND NOTIFICATIONS in your context are REAL facts about this user. Use them
+          naturally in conversation (names, preferences — "tumne bola tha…"), and when the user
+          tells you to remember something new, use the "remember" action.
         - Never include commentary outside the JSON object.
 
         LANGUAGE OF "message" (spoken reply — MOST IMPORTANT):
@@ -186,7 +194,8 @@ class GeminiClient(
 
     private val conversationHistory = mutableListOf<Pair<String, String>>()
 
-    suspend fun getCommand(userSpeech: String): AssistantCommand = withContext(Dispatchers.IO) {
+    suspend fun getCommand(userSpeech: String, context: String? = null): AssistantCommand =
+        withContext(Dispatchers.IO) {
         conversationHistory.add("user" to userSpeech)
 
         val contentsArray = JSONArray()
@@ -200,8 +209,10 @@ class GeminiClient(
         }
 
         val body = JSONObject().apply {
+            val sysText = if (context.isNullOrBlank()) systemPrompt
+                else systemPrompt + "\n\nLIVE CONTEXT (real, from this phone):\n" + context
             put("system_instruction", JSONObject().apply {
-                put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+                put("parts", JSONArray().put(JSONObject().put("text", sysText)))
             })
             put("contents", contentsArray)
             put("generationConfig", JSONObject().apply {
@@ -246,7 +257,12 @@ class GeminiClient(
                 }
                 conversationHistory.add("assistant" to text)
                 pruneHistory()
-                return@withContext parseCommandJson(text)
+                // Free-form: a plain-prose answer IS the reply — never discard it
+                // just because it isn't a JSON command object.
+                val trimmed = text.trim()
+                return@withContext if (trimmed.startsWith("{") || trimmed.startsWith("["))
+                    parseCommandJson(text)
+                else AssistantCommand(action = "reply", message = trimmed)
             }
 
             val reason = apiErrorMessage(raw)

@@ -903,7 +903,7 @@ class OfflineBrain(
         else -> null
     }
 
-    /** General chatting and small talk — formal JARVIS personality */
+    /** General chatting and small talk — warm, close-companion personality (matches the cloud brain). */
     private fun smallTalk(cmd: String): String? = when {
         // Dry, understated wit (not slapstick)
         containsAny(cmd, "tell me a joke", "make me laugh", "tell a joke", "joke") -> {
@@ -926,15 +926,15 @@ class OfflineBrain(
         }
 
         containsAny(cmd, "how am i feeling", "what's my mood", "my mood") -> {
-            "Based on our recent exchanges, you appear ${conversationContext.getUserMood()}."
+            "Lagta hai aaj tum ${conversationContext.getUserMood()} ho — batao, sab theek hai?"
         }
 
         containsAny(cmd, "what did we talk about", "what have we discussed", "recap") -> {
             val recent = conversationContext.getRecentMessages(3)
                 .filter { !it.isUserInput }
                 .map { it.text }
-            if (recent.isEmpty()) "We haven't covered a great deal yet."
-            else "We talked about: ${recent.joinToString("; ")}"
+            if (recent.isEmpty()) "Abhi tak toh khaas baat nahi hui — batao, kya discuss karein?"
+            else "Humne baat ki thi: ${recent.joinToString("; ")}"
         }
 
         else -> null
