@@ -5,12 +5,18 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.jarvis.assistant.util.SettingsManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * JARVIS TTS — Piper first, Android system TTS always as fallback.
+ * JARVIS TTS — ElevenLabs (best, when configured) → Piper (on-device) →
+ * Android system TTS (always-available fallback).
  * Never goes fully mute if the device has any TTS engine.
  */
 class TextToSpeechHelper(context: Context) {
@@ -18,6 +24,8 @@ class TextToSpeechHelper(context: Context) {
     private val app = context.applicationContext
     private val settings = SettingsManager(app)
     private val piper = PiperTtsEngine(app)
+    private val elevenLabs = ElevenLabsTtsClient(app)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var androidTts: TextToSpeech? = null
     private val androidReady = AtomicBoolean(false)
@@ -56,6 +64,30 @@ class TextToSpeechHelper(context: Context) {
             .trim()
         if (cleaned.isEmpty()) return
 
+        // 1. ElevenLabs first when configured (cloud voice, best quality)
+        if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
+            scope.launch {
+                val ok = try {
+                    elevenLabs.speak(cleaned)
+                } catch (e: Exception) {
+                    Log.e(TAG, "ElevenLabs error: ${e.message}")
+                    false
+                }
+                if (ok) {
+                    Log.i(TAG, "Spoke via ElevenLabs")
+                } else {
+                    Log.w(TAG, "ElevenLabs failed/offline — falling back")
+                    speakLocal(cleaned)
+                }
+            }
+            return
+        }
+
+        // 2. Local engines (Piper → Android TTS)
+        speakLocal(cleaned)
+    }
+
+    private fun speakLocal(cleaned: String) {
         // Prefer Piper when native stack is ready
         if (piper.isReady) {
             try {
@@ -120,12 +152,14 @@ class TextToSpeechHelper(context: Context) {
     }
 
     fun stop() {
+        try { elevenLabs.stop() } catch (_: Exception) {}
         try { piper.stop() } catch (_: Exception) {}
         try { androidTts?.stop() } catch (_: Exception) {}
     }
 
     fun shutdown() {
         stop()
+        try { scope.cancel() } catch (_: Exception) {}
         try { piper.release() } catch (_: Exception) {}
         try {
             androidTts?.shutdown()

@@ -203,7 +203,7 @@ class ChatActivity : AppCompatActivity(), AssistantForegroundService.AssistantLi
                 return@launch
             }
             val result = withContext(Dispatchers.IO) {
-                JarvisLlmClient(apiKeyProvider = { BuildConfig.GROQ_API_KEY }).chatWithImage(prompt, base64, mime)
+                JarvisLlmClient(apiKeyProvider = { com.jarvis.assistant.util.SettingsManager(this@ChatActivity).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }).chatWithImage(prompt, base64, mime)
             }
             if (result.ok) {
                 addBubble(result.text, isUser = false)
@@ -217,7 +217,7 @@ class ChatActivity : AppCompatActivity(), AssistantForegroundService.AssistantLi
         addBubble("Reading file…", isUser = false)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                JarvisLlmClient(apiKeyProvider = { BuildConfig.GROQ_API_KEY }).chat(combined)
+                JarvisLlmClient(apiKeyProvider = { com.jarvis.assistant.util.SettingsManager(this@ChatActivity).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }).chat(combined)
             }
             if (result.ok) {
                 addBubble(result.text, isUser = false)

@@ -27,7 +27,7 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // Gemini / OpenWeather / Groq / Picovoice / ElevenLabs (human TTS)
+        // Gemini / OpenWeather / Groq / Picovoice / ElevenLabs (human TTS) / Deepgram (ASR)
         // Set in local.properties OR export as env vars / GitHub Actions secrets
         buildConfigField("String", "GEMINI_API_KEY", "\"${apiKey("GEMINI_API_KEY")}\"")
         buildConfigField("String", "OPENWEATHER_API_KEY", "\"${apiKey("OPENWEATHER_API_KEY")}\"")
@@ -36,6 +36,7 @@ android {
         buildConfigField("String", "ELEVENLABS_API_KEY", "\"${apiKey("ELEVENLABS_API_KEY")}\"")
         // Optional: Voices → copy ID from https://elevenlabs.io/app/voice-library
         buildConfigField("String", "ELEVENLABS_VOICE_ID", "\"${apiKey("ELEVENLABS_VOICE_ID")}\"")
+        buildConfigField("String", "DEEPGRAM_API_KEY", "\"${apiKey("DEEPGRAM_API_KEY")}\"")
     }
 
     buildTypes {

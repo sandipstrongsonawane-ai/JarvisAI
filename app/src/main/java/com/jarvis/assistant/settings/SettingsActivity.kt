@@ -292,6 +292,67 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         root.addView(sectionCard {
+            addView(sectionTitle("Cloud API Keys"))
+            addView(bodyText("Keys device par locally save hote hain. local.properties/BuildConfig fallback bhi kaam karega."))
+
+            addView(bodyText("Gemini API Key"))
+            val geminiInput = hudEditText(settings.getGeminiApiKey()).apply { hint = "AIza..." }
+            addView(geminiInput)
+            addView(hudButton("SAVE GEMINI KEY") {
+                settings.setGeminiApiKey(geminiInput.text.toString())
+                toast("Gemini key saved.")
+            })
+
+            addView(bodyText("Groq API Key"))
+            val groqInput = hudEditText(settings.getGroqApiKey()).apply { hint = "gsk_..." }
+            addView(groqInput)
+            addView(hudButton("SAVE GROQ KEY") {
+                settings.setGroqApiKey(groqInput.text.toString())
+                toast("Groq key saved.")
+            })
+
+            addView(bodyText("ElevenLabs API Key"))
+            val elevenInput = hudEditText(settings.getElevenLabsApiKey()).apply { hint = "sk_..." }
+            addView(elevenInput)
+            addView(hudButton("SAVE ELEVENLABS KEY") {
+                settings.setElevenLabsApiKey(elevenInput.text.toString())
+                toast("ElevenLabs key saved.")
+            })
+
+            addView(bodyText("ElevenLabs Voice ID (optional)"))
+            val elevenVoiceInput = hudEditText(settings.getElevenLabsVoiceId()).apply { hint = "default: Adam voice" }
+            addView(elevenVoiceInput)
+            addView(hudButton("SAVE VOICE ID") {
+                settings.setElevenLabsVoiceId(elevenVoiceInput.text.toString())
+                toast("ElevenLabs voice ID saved.")
+            })
+
+            val cloudVoiceStatus = bodyText(
+                if (settings.getPreferCloudVoice()) "ElevenLabs cloud voice: ENABLED" else "ElevenLabs cloud voice: DISABLED"
+            )
+            addView(cloudVoiceStatus)
+            lateinit var cloudVoiceBtn: Button
+            cloudVoiceBtn = hudButton(
+                if (settings.getPreferCloudVoice()) "DISABLE ELEVENLABS VOICE" else "ENABLE ELEVENLABS VOICE"
+            ) {
+                val now = !settings.getPreferCloudVoice()
+                settings.setPreferCloudVoice(now)
+                cloudVoiceStatus.text = if (now) "ElevenLabs cloud voice: ENABLED" else "ElevenLabs cloud voice: DISABLED"
+                cloudVoiceBtn.text = if (now) "DISABLE ELEVENLABS VOICE" else "ENABLE ELEVENLABS VOICE"
+                toast(if (now) "ElevenLabs voice enabled." else "ElevenLabs voice disabled.")
+            }
+            addView(cloudVoiceBtn)
+
+            addView(bodyText("Deepgram API Key (optional ASR)"))
+            val deepgramInput = hudEditText(settings.getDeepgramApiKey()).apply { hint = "deepgram key" }
+            addView(deepgramInput)
+            addView(hudButton("SAVE DEEPGRAM KEY") {
+                settings.setDeepgramApiKey(deepgramInput.text.toString())
+                toast("Deepgram key saved.")
+            })
+        })
+
+        root.addView(sectionCard {
             addView(sectionTitle("Remembered Note"))
             noteText = bodyText(memory.recall("last_note") ?: "(nothing remembered yet)")
             addView(noteText)

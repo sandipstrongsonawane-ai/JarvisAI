@@ -133,4 +133,26 @@ class SettingsManager(context: Context) {
     fun getContinuousMicWake(): Boolean = prefs.getBoolean("continuous_mic_wake", false)
     fun setContinuousMicWake(v: Boolean) = prefs.edit().putBoolean("continuous_mic_wake", v).apply()
 
+    // === Cloud API Keys (runtime override; BuildConfig/local.properties used as fallback) ===
+
+    fun getGeminiApiKey(): String = prefs.getString("gemini_api_key", "") ?: ""
+    fun setGeminiApiKey(key: String) = prefs.edit().putString("gemini_api_key", key.trim()).apply()
+
+    fun getGroqApiKey(): String = prefs.getString("groq_api_key", "") ?: ""
+    fun setGroqApiKey(key: String) = prefs.edit().putString("groq_api_key", key.trim()).apply()
+
+    fun getElevenLabsApiKey(): String = prefs.getString("elevenlabs_api_key", "") ?: ""
+    fun setElevenLabsApiKey(key: String) = prefs.edit().putString("elevenlabs_api_key", key.trim()).apply()
+
+    fun getElevenLabsVoiceId(): String = prefs.getString("elevenlabs_voice_id", "") ?: ""
+    fun setElevenLabsVoiceId(id: String) = prefs.edit().putString("elevenlabs_voice_id", id.trim()).apply()
+
+    /** Deepgram API key for high-quality ASR. */
+    fun getDeepgramApiKey(): String = prefs.getString("deepgram_api_key", "") ?: ""
+    fun setDeepgramApiKey(key: String) = prefs.edit().putString("deepgram_api_key", key.trim()).apply()
+
+    /** Use Deepgram for ASR (requires API key). */
+    fun getUseDeepgramAsr(): Boolean = prefs.getBoolean("use_deepgram_asr", false)
+    fun setUseDeepgramAsr(enabled: Boolean) = prefs.edit().putBoolean("use_deepgram_asr", enabled).apply()
+
 }

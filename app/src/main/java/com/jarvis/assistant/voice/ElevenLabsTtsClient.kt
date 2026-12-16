@@ -33,20 +33,19 @@ class ElevenLabsTtsClient(private val context: Context) {
 
     private var player: MediaPlayer? = null
 
-    val isConfigured: Boolean
-        get() = BuildConfig.ELEVENLABS_API_KEY.trim().isNotEmpty()
-
-    private val apiKey: String
-        get() = BuildConfig.ELEVENLABS_API_KEY.trim()
-
     private val settings = SettingsManager(context)
 
-    /** Female preference always uses a distinct known-good voice; male keeps
-     *  any custom BuildConfig override (from local.properties / CI secret),
-     *  falling back to the stock male voice if none was set. */
+    val isConfigured: Boolean
+        get() = apiKey.isNotEmpty()
+
+    private val apiKey: String
+        get() = settings.getElevenLabsApiKey().trim().ifEmpty { BuildConfig.ELEVENLABS_API_KEY.trim() }
+
+    /** Uses runtime voice ID override, then BuildConfig, then default Adam. */
     private val voiceId: String
         get() {
-            // Female voice disabled — always use male/JARVIS voice
+            val runtime = settings.getElevenLabsVoiceId().trim()
+            if (runtime.isNotEmpty()) return runtime
             val override = BuildConfig.ELEVENLABS_VOICE_ID.trim()
             return if (override.isNotEmpty()) override else DEFAULT_VOICE_ID
         }

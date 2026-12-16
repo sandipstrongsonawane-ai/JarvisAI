@@ -101,7 +101,10 @@ class AssistantForegroundService : Service() {
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
         try { callAnnouncer?.start() } catch (_: Exception) {}
         executor = CommandExecutor(this)
-        gemini = GeminiClient(BuildConfig.GEMINI_API_KEY)
+        gemini = GeminiClient(
+            apiKey = BuildConfig.GEMINI_API_KEY,
+            runtimeApiKeyProvider = { SettingsManager(this).getGeminiApiKey() }
+        )
         networkStatus = NetworkStatusManager(this)
         weatherClient = WeatherClient(BuildConfig.OPENWEATHER_API_KEY)
         locationHelper = LocationHelper(this)

@@ -11,7 +11,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class GeminiClient(private val apiKey: String) {
+class GeminiClient(
+    private val apiKey: String,
+    private val runtimeApiKeyProvider: () -> String = { "" }
+) {
+    private fun resolvedApiKey(): String = runtimeApiKeyProvider().trim().ifEmpty { apiKey.trim() }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -81,7 +85,14 @@ class GeminiClient(private val apiKey: String) {
             })
         }
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$apiKey"
+        val key = resolvedApiKey()
+        if (key.isBlank()) {
+            return@withContext AssistantCommand(
+                action = "reply",
+                message = "Gemini API key missing. Add it in settings or local.properties."
+            )
+        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$key"
 
         val request = Request.Builder()
             .url(url)

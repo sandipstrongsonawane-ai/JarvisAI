@@ -21,5 +21,8 @@ ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
 ## Default (if empty): Adam (deep male) pNInz6obpgDQGcFmaJgB
 # ELEVENLABS_VOICE_ID=pNInz6obpgDQGcFmaJgB
 
+## Deepgram — cloud ASR (optional, used when enabled in settings)
+# DEEPGRAM_API_KEY=your_deepgram_api_key_here
+
 ## Standard Android SDK path (Android Studio usually writes this for you)
 # sdk.dir=/path/to/Android/Sdk
