@@ -354,36 +354,38 @@ class SettingsActivity : AppCompatActivity() {
 
         root.addView(sectionCard {
             addView(sectionTitle("Wake / Mic Behavior"))
-            addView(bodyText("Fix for repeated beeps: wake-word listening is OFF by default. Enable only if you want always-listening mode."))
+            addView(bodyText("Default OFF to prevent repeated beeps. Turn ON only if you want always-listening wake word mode (uses battery and may beep on some phones)."))
 
             val wakeStatus = bodyText(
                 "Wake word: ${if (settings.getWakeWordEnabled()) "ENABLED" else "DISABLED"} | Background: ${if (settings.getBackgroundListen()) "ENABLED" else "DISABLED"}"
             )
             addView(wakeStatus)
 
+            val bgStatus = bodyText(if (settings.getBackgroundListen()) "Background listen: ENABLED" else "Background listen: DISABLED")
             lateinit var wakeBtn: Button
+            lateinit var bgBtn: Button
             wakeBtn = hudButton(if (settings.getWakeWordEnabled()) "DISABLE WAKE WORD" else "ENABLE WAKE WORD") {
                 val now = !settings.getWakeWordEnabled()
                 settings.setWakeWordEnabled(now)
-                if (!now) settings.setBackgroundListen(false)
+                settings.setBackgroundListen(now) // wake needs background listen; keep in sync
                 wakeStatus.text = "Wake word: ${if (settings.getWakeWordEnabled()) "ENABLED" else "DISABLED"} | Background: ${if (settings.getBackgroundListen()) "ENABLED" else "DISABLED"}"
-                wakeBtn.text = if (now) "DISABLE WAKE WORD" else "ENABLE WAKE WORD"
-                toast(if (now) "Wake word enabled. Background listen still needs enabling." else "Wake word disabled. Mic loop/beeps should stop after app restart.")
+                bgStatus.text = if (settings.getBackgroundListen()) "Background listen: ENABLED" else "Background listen: DISABLED"
+                wakeBtn.text = if (settings.getWakeWordEnabled()) "DISABLE WAKE WORD" else "ENABLE WAKE WORD"
+                bgBtn.text = if (settings.getBackgroundListen()) "DISABLE BACKGROUND LISTEN" else "ENABLE BACKGROUND LISTEN"
+                toast(if (now) "Wake word+background listen enabled. Force-close and reopen app to arm wake." else "Wake word disabled. Manual mic button will still work; beep loop should stop after restart.")
             }
             addView(wakeBtn)
 
-            val bgStatus = bodyText(if (settings.getBackgroundListen()) "Background listen: ENABLED" else "Background listen: DISABLED")
             addView(bgStatus)
-            lateinit var bgBtn: Button
             bgBtn = hudButton(if (settings.getBackgroundListen()) "DISABLE BACKGROUND LISTEN" else "ENABLE BACKGROUND LISTEN") {
                 val now = !settings.getBackgroundListen()
                 settings.setBackgroundListen(now)
-                if (now && !settings.getWakeWordEnabled()) settings.setWakeWordEnabled(true)
+                settings.setWakeWordEnabled(now) // keep in sync
                 bgStatus.text = if (settings.getBackgroundListen()) "Background listen: ENABLED" else "Background listen: DISABLED"
                 wakeStatus.text = "Wake word: ${if (settings.getWakeWordEnabled()) "ENABLED" else "DISABLED"} | Background: ${if (settings.getBackgroundListen()) "ENABLED" else "DISABLED"}"
                 wakeBtn.text = if (settings.getWakeWordEnabled()) "DISABLE WAKE WORD" else "ENABLE WAKE WORD"
                 bgBtn.text = if (settings.getBackgroundListen()) "DISABLE BACKGROUND LISTEN" else "ENABLE BACKGROUND LISTEN"
-                toast("Background listen setting saved. Restart app/service to apply cleanly.")
+                toast(if (now) "Wake word+background listen enabled. Force-close and reopen app to arm wake." else "Wake listening disabled. Manual mic button still works.")
             }
             addView(bgBtn)
 

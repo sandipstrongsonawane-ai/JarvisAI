@@ -170,7 +170,7 @@ class AssistantForegroundService : Service() {
 
     private fun startSttWakeFallback() {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
-        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen() || !sm.getSttContinuousWake()) {
+        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen()) {
             android.util.Log.i("JarvisService", "Background/STT wake off — no continuous mic")
             releaseAllMics()
             return
@@ -179,18 +179,15 @@ class AssistantForegroundService : Service() {
         try {
             stt.listenContinuous { trailing ->
                 mainHandler.post {
+                    // stop continuous wake recognizer before command mic/session takes over
                     releaseAllMics()
                     if (trailing.isNotBlank()) {
                         handleUserSpeech(trailing)
                     } else {
                         startListeningCycle()
                     }
-                    mainHandler.postDelayed({
-                        val s = com.jarvis.assistant.util.SettingsManager(this)
-                        if (s.getWakeWordEnabled() && s.getBackgroundListen() && s.getSttContinuousWake()) {
-                            startWakeWordListening()
-                        }
-                    }, 7_000L)
+                    // No blind re-arm here: handleUserSpeech()/startListeningCycle()
+                    // owns the next state and will re-arm wake only when appropriate.
                 }
             }
         } catch (e: Exception) {
@@ -226,7 +223,7 @@ class AssistantForegroundService : Service() {
             try {
                 forceReleaseCommandMic()
                 val sm = com.jarvis.assistant.util.SettingsManager(this)
-                if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen() || !sm.getSttContinuousWake()) {
+                if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen()) {
                     android.util.Log.i("JarvisService", "Wake re-arm skipped (disabled)")
                     return@postDelayed
                 }
@@ -292,14 +289,14 @@ class AssistantForegroundService : Service() {
                         try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                         listener?.onStateChanged(BrainState.IDLE)
-                        val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                        val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                         if (wakeOn) resumeWakeSoon(600L)
                     }
                 )
             } catch (_: Exception) {
                 listenCycleRunning = false
                 releaseAllMics()
-                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                 if (wakeOn) resumeWakeSoon(600L)
             }
         }, 2200L) // after reply TTS starts
@@ -437,7 +434,7 @@ class AssistantForegroundService : Service() {
                 if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
                     startFollowUpListen()
                 } else {
-                    val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
+                    val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                     if (wakeOn) resumeWakeSoon(1200L)
                 }
             }, 2500L)
