@@ -52,13 +52,24 @@ class GeminiTtsClient(private val context: Context) {
         get() = apiKey().isNotBlank()
 
     /**
-     * Persona-matched voice: girlfriend/friend -> Aoede (warm breezy),
-     * professional -> Kore (firm), funny -> Puck (upbeat).
+     * Persona-matched voice. Girlfriend -> Sulafat (warm, soft, close-sounding),
+     * friend -> Aoede (breezy), professional -> Kore (firm), funny -> Puck (upbeat).
      */
     private fun voiceName(): String = when (settings.getPersona()) {
         "professional" -> "Kore"
         "funny" -> "Puck"
+        "girlfriend" -> "Sulafat"
         else -> "Aoede"
+    }
+
+    /** Spoken delivery hint, so the voice matches the chosen persona. */
+    private fun styleHint(): String = when (settings.getPersona()) {
+        "girlfriend" ->
+            "softly, warmly and playfully, like a loving girlfriend talking casually " +
+                "to someone she is close to"
+        "professional" -> "clearly and confidently, in a calm professional tone"
+        "funny" -> "with a light, funny, upbeat tone"
+        else -> "warmly and naturally, like a close caring friend"
     }
 
     private fun apiKey(): String {
@@ -320,8 +331,8 @@ class GeminiTtsClient(private val context: Context) {
         put("contents", JSONArray().put(JSONObject().apply {
             put("role", "user")
             put("parts", JSONArray().put(JSONObject().put("text",
-                "Say warmly and naturally, like a close caring friend (not robotic, " +
-                    "no 'sir'), in the same language the text is written in " +
+                "Say ${styleHint()} (not robotic, no 'sir'), " +
+                    "in the same language the text is written in " +
                     "(Hindi, Marathi, English or Hinglish) — do not translate, " +
                     "do not change a single word. If it is Hindi or Hinglish, speak it " +
                     "exactly like a native Indian speaker from India: natural Indian " +
