@@ -112,6 +112,6 @@ class BargeInDetector(private val context: Context) {
 
     companion object {
         private const val TAG = "BargeIn"
-        private const val SUSTAIN_MS = 300
+        private const val SUSTAIN_MS = 150  // Faster detection
     }
 }

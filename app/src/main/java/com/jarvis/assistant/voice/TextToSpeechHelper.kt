@@ -151,7 +151,7 @@ class TextToSpeechHelper(context: Context) {
 
     /** Rough wait so local/ElevenLabs playback finishes before we open the mic. */
     private suspend fun delayFor(text: String) {
-        val ms = (text.length * 55L).coerceIn(900L, 7000L)
+        val ms = (text.length * 30L).coerceIn(500L, 3000L)  // Reduced for faster response
         kotlinx.coroutines.delay(ms)
     }
 
