@@ -1400,6 +1400,8 @@ class AssistantForegroundService : Service() {
             return groqChat.text.trim() to true
         }
 
+        // If Groq key missing or failed, fall through to Gemini/offline
+
         // Fallback: Try Gemini for action parsing or chat if Groq unavailable
         val command = if (geminiKey.isNotBlank() && online) {
             try {
