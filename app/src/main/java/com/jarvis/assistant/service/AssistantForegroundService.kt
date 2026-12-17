@@ -29,6 +29,7 @@ import com.jarvis.assistant.voice.TextToSpeechHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.jarvis.assistant.agent.AgentLoop
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import com.jarvis.assistant.ai.JarvisLlmClient
@@ -1228,6 +1229,25 @@ class AssistantForegroundService : Service() {
 
 
     private suspend fun processSpeech(speech: String): Pair<String, Boolean> {
+
+        // 🆕 Agentic mode: detect goal-oriented requests and route to agent loop
+        val lower = speech.toLowerCase()
+        val goalKeywords = listOf("plan kar", "agent mode on", "autonomous mode", "mere liye plan", "soch samajh", "kaam karo")
+        val isGoalRequest = goalKeywords.any { lower.contains(it) }
+
+        if (isGoalRequest) {
+            val agentLoop = AgentLoop(
+                this,
+                gemini,
+                executor,
+                com.jarvis.assistant.executor.RiskConfirmGate
+            )
+            // Start agent loop and capture its output as the spoken result
+            val pairResult = agentLoop.startAgentLoopDirect(speech)
+            val status: String = pairResult.first
+            val done: Boolean = pairResult.second
+            return status to done
+        }
 
         // Multi-command: try offline first for speed; cloud multi-step only as fallback.
         val segments = com.jarvis.assistant.util.CommandChainSplitter.split(speech)
