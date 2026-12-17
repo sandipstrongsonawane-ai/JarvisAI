@@ -537,6 +537,94 @@ class GeminiClient(
         }
 
     /**
+     * Streaming variant of [getCommand] for the agentic "speak-while-thinking" pipeline.
+     * Uses Gemini `:streamGenerateContent?alt=sse`; emits each raw text delta through
+     * [onDelta] as it arrives AND returns the full accumulated text at the end (same
+     * JSON-or-prose shape as getCommand), so callers can either stream it or parse it
+     * exactly like the non-streaming path. Returns null when no model could be reached —
+     * callers must fall back to [getCommand]. History is updated only on success.
+     */
+    suspend fun streamChat(
+        userSpeech: String,
+        context: String? = null,
+        onDelta: (String) -> Unit = {}
+    ): String? = withContext(Dispatchers.IO) {
+        val key = resolvedApiKey()
+        if (key.isBlank()) return@withContext null
+
+        val contentsArray = JSONArray()
+        (conversationHistory + ("user" to userSpeech)).forEach { (role, text) ->
+            val geminiRole = if (role == "assistant") "model" else "user"
+            contentsArray.put(JSONObject().apply {
+                put("role", geminiRole)
+                put("parts", JSONArray().put(JSONObject().put("text", text)))
+            })
+        }
+        val body = JSONObject().apply {
+            val sysText = if (context.isNullOrBlank()) systemPrompt
+                else systemPrompt + "\n\nLIVE CONTEXT (real, from this phone):\n" + context
+            put("system_instruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", sysText)))
+            })
+            put("contents", contentsArray)
+            put("generationConfig", JSONObject().apply {
+                put("maxOutputTokens", 500)
+                put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            })
+        }
+
+        var full = StringBuilder()
+        for (model in models) {
+            full.setLength(0)
+            val url = "$BASE_URL/$model:streamGenerateContent?alt=sse&key=$key"
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("content-type", "application/json")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            var streamed = false
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (response.code != 200) return@use
+                    val source = response.body?.source() ?: return@use
+                    while (!source.exhausted()) {
+                        val line = source.readUtf8Line() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload.isEmpty() || payload == "[DONE]") continue
+                        try {
+                            val obj = JSONObject(payload)
+                            val text = obj.optJSONArray("candidates")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("content")
+                                ?.optJSONArray("parts")
+                                ?.optJSONObject(0)
+                                ?.optString("text").orEmpty()
+                            if (text.isNotEmpty()) {
+                                full.append(text)
+                                streamed = true
+                                onDelta(text)
+                            }
+                        } catch (_: Exception) {
+                            // skip malformed SSE frame
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                streamed = false
+            }
+            if (streamed && full.isNotEmpty()) break
+        }
+        if (full.isEmpty()) return@withContext null
+
+        val result = full.toString().trim()
+        conversationHistory.add("user" to userSpeech)
+        conversationHistory.add("assistant" to result)
+        pruneHistory()
+        return@withContext result
+    }
+
+    /**
      * Should this incoming message actually be SPOKEN aloud? The brain decides:
      * true = interrupt the user, false = boring/promo -> stay silent.
      * Returns null when no model could be reached, so the caller can fall back
