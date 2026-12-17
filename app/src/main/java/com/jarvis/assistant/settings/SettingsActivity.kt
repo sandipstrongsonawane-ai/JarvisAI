@@ -467,6 +467,19 @@ class SettingsActivity : AppCompatActivity() {
                 toast(if (now) "Deepgram STT enabled for command listening." else "Deepgram STT disabled.")
             }
             addView(deepgramSttBtn)
+
+            addView(bodyText("On-device STT (Vosk): Maya-style offline kaan — internet ke bina sunta hai, private aur fast start. Model: Download/vosk-hi/ (~79 MB). On rehne par Vosk pehle chalega, error/khaali par Deepgram/Google fallback."))
+            val voskStatus = bodyText(if (settings.getUseVoskStt()) "On-device STT (Vosk): ENABLED" else "On-device STT (Vosk): DISABLED")
+            addView(voskStatus)
+            lateinit var voskSttBtn: Button
+            voskSttBtn = hudButton(if (settings.getUseVoskStt()) "DISABLE ON-DEVICE STT" else "ENABLE ON-DEVICE STT") {
+                val now = !settings.getUseVoskStt()
+                settings.setUseVoskStt(now)
+                voskStatus.text = if (now) "On-device STT (Vosk): ENABLED" else "On-device STT (Vosk): DISABLED"
+                voskSttBtn.text = if (now) "DISABLE ON-DEVICE STT" else "ENABLE ON-DEVICE STT"
+                toast(if (now) "On-device STT (Vosk) enabled — offline listening." else "On-device STT disabled.")
+            }
+            addView(voskSttBtn)
         })
 
         root.addView(sectionCard {

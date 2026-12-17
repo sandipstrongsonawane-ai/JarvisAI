@@ -506,13 +506,28 @@ class AssistantForegroundService : Service() {
             resumeWakeSoon(1200L)
         }
 
-        fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false) {
+        fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false, triedVosk: Boolean = false) {
             try {
                 try { openWake?.stop() } catch (_: Exception) {}
                 try { porcupine.stop() } catch (_: Exception) {}
 
                 val sm = SettingsManager(this)
                 val deepgramKey = sm.getDeepgramApiKey().trim()
+
+                // Maya-style on-device "ears": Vosk offline STT first when enabled +
+                // model present. Falls through to cloud (Deepgram -> Google) on error/empty.
+                if (!triedVosk && sm.getUseVoskStt() && stt.isVoskModelAvailable()) {
+                    stt.listenOnceVosk(
+                        apiKey = "",
+                        onResult = { speech -> handleSttSpeech(speech) },
+                        onError = {
+                            android.util.Log.w("JarvisService", "Vosk STT failed — cloud fallback")
+                            beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true)
+                        }
+                    )
+                    return
+                }
+
                 if (!fallbackToGoogle && sm.getUseDeepgramStt() && deepgramKey.isNotBlank()) {
                     // Deepgram cloud ASR — better Hinglish accuracy; falls back to Google STT on error.
                     stt.listenOnceDeepgram(
@@ -520,7 +535,7 @@ class AssistantForegroundService : Service() {
                         onResult = { speech -> handleSttSpeech(speech) },
                         onError = { err ->
                             android.util.Log.w("JarvisService", "Deepgram STT failed ($err) — Google fallback")
-                            beginStt(retry = retry, fallbackToGoogle = true)
+                            beginStt(retry = retry, fallbackToGoogle = true, triedVosk = triedVosk)
                         }
                     )
                     return
@@ -532,7 +547,7 @@ class AssistantForegroundService : Service() {
                         // One automatic retry (speech timeout / no-match is common)
                         if (!retry && listenCycleRunning) {
                             android.util.Log.w("JarvisService", "STT error — retry once")
-                            mainHandler.postDelayed({ beginStt(retry = true, fallbackToGoogle = fallbackToGoogle) }, 400L)
+                            mainHandler.postDelayed({ beginStt(retry = true, fallbackToGoogle = fallbackToGoogle, triedVosk = true) }, 400L)
                         } else {
                             handleSttErrorFinal()
                         }

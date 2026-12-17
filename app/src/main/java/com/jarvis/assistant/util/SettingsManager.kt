@@ -143,6 +143,11 @@ class SettingsManager(context: Context) {
     fun setUseDeepgramStt(enabled: Boolean) =
         prefs.edit().putBoolean("use_deepgram_stt_v1", enabled).apply()
 
+    /** On-device Vosk STT (Maya-style "ears"): offline, private, fast start. Default OFF. */
+    fun getUseVoskStt(): Boolean = prefs.getBoolean("use_vosk_stt_v1", false)
+    fun setUseVoskStt(enabled: Boolean) =
+        prefs.edit().putBoolean("use_vosk_stt_v1", enabled).apply()
+
     /** Voice personality: friend (default) / girlfriend / professional / funny. */
     fun getPersona(): String = prefs.getString("persona_v1", "friend") ?: "friend"
 

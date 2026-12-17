@@ -351,23 +351,18 @@ class SpeechToText(private val context: Context) {
         stopInternal()
     }
 
-    /***
-     * Vosk offline STT (stub — model assets bundled, falls back to Google STT).
-     * 
-     * Thevosk-model-small-hi-0.22 is bundled in assets. If present, this function
-     * will attempt Vosk recognition; on any error or missing model it falls back
-     * to the Google SpeechRecognizer path already wired in [listenOnce].
-     * 
-     * @param apiKey Not used (offline).
-     * @param onResult Called with the recognized text when listening finishes.
-     * @param onError Called if microphone permission is denied or Vosk is unavailable.
+    /**
+     * Vosk offline STT — Maya-style on-device "ears" (no network, private, fast start).
+     * Model: vosk-model-small-hi-0.22 (Apache-2.0), read from filesDir or
+     * /sdcard/Download/vosk-hi/. Falls back to Google SpeechRecognizer ([listenOnce])
+     * when the model is missing or anything errors.
+     *
+     * @param apiKey unused (offline).
      */
     fun listenOnceVosk(apiKey: String, onResult: (String) -> Unit, onError: () -> Unit) {
         isListeningContinuously = false
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
-
-        // Check microphone permission
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -376,24 +371,125 @@ class SpeechToText(private val context: Context) {
             mainHandler.post(onError)
             return
         }
-
-        // Check if Vosk model exists in assets/cached dir
-        val modelDir = context.getFilesDir()
-        val modelFile = modelDir?.let { File(it, "vosk-model-small-hi-0.22") } ?: File(context.cacheDir, "vosk-model-small-hi-0.22")
-        val modelList = try { context.assets.list("vosk") } catch (_: Exception) { emptyArray<String>() }
-        val modelInAssets = modelList?.toList()?.contains("vosk-model-small-hi-0.22.zip") ?: false
-
-        if (!modelFile.exists() && !modelInAssets) {
+        val modelDir = findVoskModelDir()
+        if (modelDir == null) {
             Log.w("SpeechToText", "Vosk model not found — falling back to Google STT")
-            // Fall through to Google STT below
-            listenOnce(onResult, onError)
-            return
-        } else {
-            Log.i("SpeechToText", "Vosk model available — attempting offline recognition")
-            // TODO: implement full Vosk recognition here; for now fallback to Google
-            Log.w("SpeechToText", "Vosk offline STT not yet fully wired — using Google fallback")
             listenOnce(onResult, onError)
             return
         }
+        Thread({
+            var model: org.vosk.Model? = null
+            var recognizer: org.vosk.Recognizer? = null
+            var record: android.media.AudioRecord? = null
+            try {
+                model = org.vosk.Model(modelDir.absolutePath)
+                recognizer = org.vosk.Recognizer(model, 16000.0f)
+                val rate = 16000
+                val minBuf = android.media.AudioRecord.getMinBufferSize(
+                    rate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuf <= 0) {
+                    mainHandler.post(onError)
+                    return@Thread
+                }
+                record = android.media.AudioRecord(
+                    android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    rate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf, 4096)
+                )
+                if (record.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                    Log.w("SpeechToText", "Vosk AudioRecord not initialized")
+                    mainHandler.post(onError)
+                    return@Thread
+                }
+                val chunk = ByteArray(3200) // 100 ms @ 16 kHz mono 16-bit
+                record.startRecording()
+                val start = System.currentTimeMillis()
+                var speechSeen = false
+                var silenceStart = 0L
+                var bestText = ""
+                val maxMs = 8_000
+                val silenceMs = 800
+                while (System.currentTimeMillis() - start < maxMs) {
+                    val n = record.read(chunk, 0, chunk.size)
+                    if (n <= 0) continue
+                    val isFinal = recognizer.acceptWaveForm(chunk, n)
+                    val partial = parseVoskText(recognizer.result)
+                    if (partial.isNotBlank()) bestText = partial
+                    val rms = rms16(chunk, n)
+                    if (rms > 400) {
+                        speechSeen = true
+                        silenceStart = 0L
+                    } else if (speechSeen) {
+                        if (silenceStart == 0L) silenceStart = System.currentTimeMillis()
+                        else if (System.currentTimeMillis() - silenceStart > silenceMs) break
+                    }
+                    if (isFinal) {
+                        val fin = parseVoskText(recognizer.finalResult)
+                        if (fin.isNotBlank()) bestText = fin
+                        break
+                    }
+                }
+                try { record.stop() } catch (_: Exception) {}
+                val finalText = bestText.ifBlank { parseVoskText(recognizer.finalResult) }
+                Log.i("SpeechToText", "Vosk result: [$finalText]")
+                if (finalText.isNotBlank()) mainHandler.post { onResult(finalText) }
+                else mainHandler.post(onError)
+            } catch (e: Exception) {
+                Log.e("SpeechToText", "Vosk STT failed: ${e.message}")
+                mainHandler.post(onError)
+            } finally {
+                try { record?.stop() } catch (_: Exception) {}
+                try { record?.release() } catch (_: Exception) {}
+                try { recognizer?.close() } catch (_: Exception) {}
+                try { model?.close() } catch (_: Exception) {}
+            }
+        }, "VoskSTT").start()
+    }
+
+    /** True when a Vosk Hindi model is present (filesDir or /sdcard/Download/vosk-hi). */
+    fun isVoskModelAvailable(): Boolean = findVoskModelDir() != null
+
+    private fun findVoskModelDir(): File? {
+        val ext = android.os.Environment.getExternalStorageDirectory()
+        val candidates = listOfNotNull(
+            context.filesDir?.let { File(it, "vosk-model-small-hi-0.22") },
+            File(ext, "Download/vosk-hi/vosk-model-small-hi-0.22"),
+            File(ext, "Download/vosk-hi")
+        )
+        for (d in candidates) {
+            // a valid Vosk model dir contains an "am" (acoustic model) folder
+            if (d.isDirectory && File(d, "am").isDirectory) return d
+        }
+        return null
+    }
+
+    private fun parseVoskText(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            org.json.JSONObject(json).optString("text", "").trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /** RMS of a little-endian 16-bit PCM byte buffer. */
+    private fun rms16(buf: ByteArray, len: Int): Double {
+        var sum = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < len) {
+            val lo = buf[i].toInt() and 0xFF
+            val hi = buf[i + 1].toInt()
+            val s = ((hi shl 8) or lo).toShort().toDouble()
+            sum += s * s
+            count++
+            i += 2
+        }
+        return if (count == 0) 0.0 else kotlin.math.sqrt(sum / count)
     }
 }
