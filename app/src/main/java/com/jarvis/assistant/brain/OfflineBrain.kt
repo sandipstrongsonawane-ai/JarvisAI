@@ -37,7 +37,13 @@ class OfflineBrain(
     private val suggestions = SmartSuggestionEngine(context, memory, settings)
     private val autoLearn = AutoLearnEngine(context)
 
-    fun handle(rawText: String): String? {
+    /**
+     * @param commandsOnly when true, skip greetings/small-talk/proactive suggestions so
+     *        only real commands (app launch, volume, alarms, time, settings, on-device NLU)
+     *        are answered. Used to run reliable offline commands BEFORE the cloud, while
+     *        still letting conversation fall through to Gemini/Groq.
+     */
+    fun handle(rawText: String, commandsOnly: Boolean = false): String? {
         val text = rawText.trim()
         if (text.isBlank()) return null
         val cmd = com.jarvis.assistant.util.SpeechNormalizer.normalize(text)
@@ -577,9 +583,19 @@ class OfflineBrain(
         // Settings management
         handleSettings(cmd, text)?.let { return it }
 
-        // Greetings and small talk
-        greeting(cmd)?.let { return it }
-        smallTalk(cmd)?.let { return it }
+        // Greetings and small talk. In commandsOnly mode, skip canned greetings/small
+        // talk (so conversation falls through to the cloud) BUT keep the briefing
+        // command ("brief me") which is a real command, not chit-chat.
+        if (commandsOnly) {
+            if (cmd == "hey jarvis" || cmd == "hi jarvis" || cmd == "hello jarvis" ||
+                cmd == "good morning jarvis" ||
+                containsAny(cmd, "brief me", "status report", "full status", "systems check")) {
+                return "REQUEST_BRIEFING"
+            }
+        } else {
+            greeting(cmd)?.let { return it }
+            smallTalk(cmd)?.let { return it }
+        }
 
         // Info queries — formal JARVIS style
         if (containsAny(cmd, "what time", "current time", "time now") || cmd == "time") {
@@ -780,7 +796,8 @@ class OfflineBrain(
         }
 
         // Auto-learn: proactively surface a learned habit before falling back to generic suggestions
-        autoLearn.suggestBasedOnLearning()?.let { return it }
+        // (proactive — skipped in commandsOnly mode).
+        if (!commandsOnly) autoLearn.suggestBasedOnLearning()?.let { return it }
 
         // On-device NLU (personal design) — structured command only
         try {
@@ -803,8 +820,8 @@ class OfflineBrain(
         }
 
 
-        // Smart suggestions (only if we should)
-        if (conversationContext.shouldSuggestAction()) {
+        // Smart suggestions (only if we should; proactive — skipped in commandsOnly mode)
+        if (!commandsOnly && conversationContext.shouldSuggestAction()) {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             suggestions.generateSuggestion(
                 hour,

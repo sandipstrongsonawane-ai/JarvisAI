@@ -1384,7 +1384,17 @@ class AssistantForegroundService : Service() {
         val geminiFirst = networkStatus.isOnline() && geminiKey.isNotBlank()
 
         val result = if (geminiFirst) {
-            cloudReply(speech) ?: finishOffline(callOffline())
+            // Reliable OFFLINE commands first (app launch, volume, wifi, alarms, time,
+            // settings, on-device NLU). commandsOnly mode skips small-talk so real
+            // conversation still falls through to the cloud brain. This guarantees
+            // device-control actions actually execute even when the cloud is slow/down.
+            val offlineCmd = try { offlineBrain.handle(speech, commandsOnly = true) }
+                catch (_: Exception) { null }
+            when {
+                offlineCmd == "REQUEST_BRIEFING" -> finishOffline(offlineCmd)  // build the real briefing
+                offlineCmd != null -> offlineCmd to false                      // offline command executed
+                else -> cloudReply(speech) ?: finishOffline(null)              // conversation/complex -> cloud
+            }
         } else {
             val offlineFirst = callOffline()
             if (offlineFirst != null || !networkStatus.isOnline()) {
@@ -1416,27 +1426,13 @@ class AssistantForegroundService : Service() {
         val groqKey = SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY }
         val online = networkStatus.isOnline()
 
-        // GROQ IS PRIMARY BRAIN for fast conversational AI
-        // Try Groq chat first for natural Hindi replies (fastest path)
-        val groqChat = if (groqKey.isNotBlank() && online) {
-            try {
-                JarvisLlmClient(
-                    apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }
-                ).chat(speech, memoryContext = buildJarvisContext(speech))
-            } catch (e: Exception) {
-                android.util.Log.w("JarvisService", "Groq chat failed: ${e.message}")
-                null
-            }
-        } else null
+        if (!online) return null
 
-        // If Groq gives a normal reply, use it (fastest path)
-        if (groqChat != null && groqChat.ok && groqChat.text.isNotBlank()) {
-            return groqChat.text.trim() to true
-        }
-
-        // If Groq key missing or failed, fall through to Gemini/offline
-
-        // Fallback: Try Gemini for action parsing or chat if Groq unavailable
+        // Cloud brain order: Gemini parses commands into ACTIONS (and chats); Groq
+        // (act mode, same schema) is a fast fallback that can ALSO execute actions.
+        // IMPORTANT: never use Groq CHAT mode here — it returns prose without executing
+        // anything, which silently broke every command. Real actions run via Gemini
+        // below, or Groq act further down.
         val command = if (geminiKey.isNotBlank() && online) {
             try {
                 gemini.getCommand(speech, buildJarvisContext(speech))
@@ -1467,9 +1463,9 @@ class AssistantForegroundService : Service() {
         // instead of paying for a second network round trip.
         command?.message?.takeIf { it.isNotBlank() }?.let { return it to true }
 
-        // Groq fallback: SAME friendly brain, SAME act mode — it can execute phone
-        // commands too (not just chat), using Gemini's command schema as its prompt.
-        val groq = try {
+        // Groq fallback (ACT mode, same schema): fast, and can execute phone commands
+        // too — not just chat. Uses gemini.systemPrompt for the command schema.
+        val groq = if (groqKey.isNotBlank()) try {
             JarvisLlmClient(
                 apiKeyProvider = { SettingsManager(this).getGroqApiKey().ifBlank { BuildConfig.GROQ_API_KEY } }
             ).act(
@@ -1479,7 +1475,7 @@ class AssistantForegroundService : Service() {
             )
         } catch (e: Exception) {
             null
-        }
+        } else null
         if (groq != null && groq.ok && groq.text.isNotBlank()) {
             val raw = groq.text.trim()
             if (raw.startsWith("{") || raw.startsWith("[")) {
