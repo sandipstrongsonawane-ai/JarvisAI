@@ -480,6 +480,15 @@ class SettingsActivity : AppCompatActivity() {
                 toast(if (now) "On-device STT (Vosk) enabled — offline listening." else "On-device STT disabled.")
             }
             addView(voskSttBtn)
+            addView(bodyText("Announce notifications by voice:"))
+            lateinit var announceBtn: Button
+            announceBtn = hudButton(if (settings.getAnnounceNotifications()) "DISABLE announcement" else "ENABLE announcement") {
+                val now = !settings.getAnnounceNotifications()
+                settings.setAnnounceNotifications(now)
+                announceBtn.text = if (now) "DISABLE announcement" else "ENABLE announcement"
+                toast(if (now) "Notification announcements enabled." else "Notification announcements disabled.")
+            }
+            addView(announceBtn)
         })
 
         root.addView(sectionCard {
