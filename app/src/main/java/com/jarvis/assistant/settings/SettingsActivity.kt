@@ -477,13 +477,13 @@ class SettingsActivity : AppCompatActivity() {
                 toast(if (now) "Voice diary enabled!" else "Voice diary disabled!")
             })
 
-            // Charging Ritual
+            // Charging Ritual — uses the SAME key the service reads (getChargingRitual).
             addView(bodyText("Charging Ritual - Battery reminder when charging overnight"))
-            val chargingStatus = bodyText("Status: ${if (settings.getChargingRitualEnabled()) "ENABLED" else "DISABLED"}")
+            val chargingStatus = bodyText("Status: ${if (settings.getChargingRitual()) "ENABLED" else "DISABLED"}")
             addView(chargingStatus)
-            addView(hudButton(if (settings.getChargingRitualEnabled()) "DISABLE CHARGING RITUAL" else "ENABLE CHARGING RITUAL") {
-                val now = !settings.getChargingRitualEnabled()
-                settings.setChargingRitualEnabled(now)
+            addView(hudButton(if (settings.getChargingRitual()) "DISABLE CHARGING RITUAL" else "ENABLE CHARGING RITUAL") {
+                val now = !settings.getChargingRitual()
+                settings.setChargingRitual(now)
                 chargingStatus.text = "Status: ${if (now) "ENABLED" else "DISABLED"}"
                 toast(if (now) "Charging ritual enabled!" else "Charging ritual disabled!")
             })

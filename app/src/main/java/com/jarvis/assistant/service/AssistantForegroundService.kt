@@ -777,9 +777,13 @@ class AssistantForegroundService : Service() {
      * through the brain and speaks only the translation, until "translate mode off".
      */
     private suspend fun translateIfAsked(speech: String): String? {
+        // Always allow turning translate mode OFF (even if toggle later disabled),
+        // so the mode can never get stuck on. Gate only the rest via the UI toggle.
         val s = speech.lowercase()
-        if (listOf("translate mode off", "translation off", "translate band", "translation band")
-                .any { s.contains(it) }) {
+        val allowOff = listOf("translate mode off", "translation off", "translate band", "translation band")
+            .any { it in s }
+        if (!allowOff && !SettingsManager(this).getLiveTranslateEnabled()) return null  // gated by UI toggle
+        if (allowOff) {
             translateMode = false
             translateTarget = null
             return "Translate mode band kar diya."
@@ -810,6 +814,7 @@ class AssistantForegroundService : Service() {
 
     /** "aaj ka diary" -> write+save from the day's real log; "kal ka diary" -> recall. */
     private suspend fun diaryIfAsked(speech: String): String? {
+        if (!SettingsManager(this).getVoiceDiaryEnabled()) return null  // gated by UI toggle
         val s = speech.lowercase()
         if (!s.contains("diary") && !s.contains("aaj ka din") && !s.contains("din bhar")) return null
         val store = com.jarvis.assistant.util.DiaryStore(this)
@@ -852,6 +857,7 @@ class AssistantForegroundService : Service() {
 
     /** Save a place ("ghar ki location yahan save karo") / arm a fence ("ghar pahunch ke reminder ..."). */
     private suspend fun geoIfAsked(speech: String): String? {
+        if (!SettingsManager(this).getLocationRemindersEnabled()) return null  // gated by UI toggle
         val s = speech.lowercase()
         val store = com.jarvis.assistant.util.GeoReminderStore(this)
         val placeWords = listOf("ghar", "home", "office", "college", "school", "mandir", "gym", "market")
@@ -884,6 +890,7 @@ class AssistantForegroundService : Service() {
 
     /** Fires pending geofence reminders when the user actually arrives (checked on tick). */
     private fun checkGeoFences() {
+        if (!SettingsManager(this).getLocationRemindersEnabled()) return  // gated by UI toggle
         val store = com.jarvis.assistant.util.GeoReminderStore(this)
         if (store.fenceCount() == 0) return
         scope.launch {
@@ -901,6 +908,7 @@ class AssistantForegroundService : Service() {
 
     /** Speaks a break alert when a limited app crossed its daily minutes in foreground. */
     private fun checkAppLimits() {
+        if (!SettingsManager(this).getAppLimitsEnabled()) return  // gated by UI toggle
         val limits = com.jarvis.assistant.util.AppLimitStore(this).getAll()
         if (limits.isEmpty()) return
         val pkg = com.jarvis.assistant.accessibility.JarvisAccessibilityService.foregroundPkg ?: return
@@ -923,6 +931,7 @@ class AssistantForegroundService : Service() {
 
     /** "news sunao / podcast chalao" -> short Hindi podcast from live headlines via the brain. */
     private suspend fun podcastIfAsked(speech: String): String? {
+        if (!SettingsManager(this).getHindiPodcastEnabled()) return null  // gated by UI toggle
         val s = speech.lowercase()
         if (!listOf("podcast", "khabar", "news sunao", "headlines", "news chalao", "kya chal raha hai duniya")
                 .any { s.contains(it) }) return null

@@ -95,13 +95,15 @@ class SettingsManager(context: Context) {
     fun getFunSuitEnabled(): Boolean = prefs.getBoolean("fun_suit_enabled", false)
     fun setFunSuitEnabled(enabled: Boolean) = prefs.edit().putBoolean("fun_suit_enabled", enabled).apply()
 
-    fun getVoiceDiaryEnabled(): Boolean = prefs.getBoolean("voice_diary_enabled", false)
+    // Voice diary — on by default (assistant feature), toggle disables it.
+    fun getVoiceDiaryEnabled(): Boolean = prefs.getBoolean("voice_diary_enabled", true)
     fun setVoiceDiaryEnabled(enabled: Boolean) = prefs.edit().putBoolean("voice_diary_enabled", enabled).apply()
 
     fun getChargingRitualEnabled(): Boolean = prefs.getBoolean("charging_ritual_enabled", false)
     fun setChargingRitualEnabled(enabled: Boolean) = prefs.edit().putBoolean("charging_ritual_enabled", enabled).apply()
 
-    fun getHindiPodcastEnabled(): Boolean = prefs.getBoolean("hindi_podcast_enabled", false)
+    // Hindi podcast briefing — on by default, toggle disables it.
+    fun getHindiPodcastEnabled(): Boolean = prefs.getBoolean("hindi_podcast_enabled", true)
     fun setHindiPodcastEnabled(enabled: Boolean) = prefs.edit().putBoolean("hindi_podcast_enabled", enabled).apply()
 
     // Location reminders
@@ -146,6 +148,7 @@ class SettingsManager(context: Context) {
 
     /** Charging ritual: offer night DND when the charger is plugged in. */
     fun getChargingRitual(): Boolean = prefs.getBoolean("charging_ritual_v1", true)
+    fun setChargingRitual(v: Boolean) = prefs.edit().putBoolean("charging_ritual_v1", v).apply()
 
     /** Sleep mode ("so jao") — conversation mic off, on-device wake stays armed. */
     fun getAsleep(): Boolean = prefs.getBoolean("asleep_v1", false)

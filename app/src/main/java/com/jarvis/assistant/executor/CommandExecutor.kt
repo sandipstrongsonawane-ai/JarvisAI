@@ -986,8 +986,10 @@ private fun setAlarm(target: String?): String {
         return match?.packageName
     }
 
-    /** Opens Hall of Armor (holo grid) or a specific mark detail. */
+    /** Opens Hall of Armor (holo grid) or a specific mark detail. Gated by the Fun Suit toggle. */
     private fun showArmor(target: String?): String {
+        if (!com.jarvis.assistant.util.SettingsManager(context).getFunSuitEnabled())
+            return "Fun suit abhi enabled nahi hai. Settings → Fun Features → Enable Fun Suit."
         return "Armor on! Shield taiyaar — aaj koi cheez nahi rok sakti."
     }
     private fun summarizeScreen(): String {
