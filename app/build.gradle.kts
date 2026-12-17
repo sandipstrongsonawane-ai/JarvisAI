@@ -18,8 +18,6 @@ android {
     namespace = "com.jarvis.assistant"
     compileSdk = 34
 
-    setProperty("archivesBaseName", "jarvis")
-
     defaultConfig {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
@@ -87,6 +85,12 @@ dependencies {
     // Vosk offline STT (Hindi/Hinglish) — Apache 2.0, on-device
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
+
+    // ONNX Runtime 1.20.0 — REQUIRED by the extracted Hunter TTS engine
+    // (libpockettts_jni.so links OrtGetApiBase@VERS_1.20.0; newer ORT releases drop
+    // that exact symbol version). openwakeword pulls 1.18.0 transitively — forcing
+    // 1.20.0 keeps a single compatible libonnxruntime.so for both.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")

@@ -128,8 +128,13 @@ class SettingsManager(context: Context) {
     fun setBargeIn(enabled: Boolean) =
         prefs.edit().putBoolean("barge_in_v1", enabled).apply()
 
-    /** Announce incoming messages/calls by voice when a notification arrives (default on). */
-    fun getAnnounceNotifications(): Boolean = prefs.getBoolean("announce_notifications_v1", true)
+    /** Hunter on-device Hindi voice (PocketTTS engine, extracted from Maya). Default ON. */
+    fun getHunterTtsEnabled(): Boolean = prefs.getBoolean("hunter_tts_v1", true)
+    fun setHunterTtsEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean("hunter_tts_v1", enabled).apply()
+
+    /** Announce incoming messages/calls by voice when a notification arrives. Default OFF (can be noisy/slow). */
+    fun getAnnounceNotifications(): Boolean = prefs.getBoolean("announce_notifications_v1", false)
     fun setAnnounceNotifications(enabled: Boolean) =
         prefs.edit().putBoolean("announce_notifications_v1", enabled).apply()
 
@@ -164,7 +169,8 @@ class SettingsManager(context: Context) {
     fun setSuitSecondaryColor(color: String) = prefs.edit().putString("suit_secondary", color).apply()
 
 
-    fun getProactiveAlertsEnabled(): Boolean = prefs.getBoolean("proactive_alerts", true)
+    /** Proactive alerts (battery/calendar nudges). Default OFF to avoid noisy/slow background chatter. */
+    fun getProactiveAlertsEnabled(): Boolean = prefs.getBoolean("proactive_alerts", false)
     fun setProactiveAlertsEnabled(enabled: Boolean) = prefs.edit().putBoolean("proactive_alerts", enabled).apply()
     fun getBatteryAlertThreshold(): Int = prefs.getInt("battery_alert_threshold", 20)
     fun setBatteryAlertThreshold(pct: Int) = prefs.edit().putInt("battery_alert_threshold", pct.coerceIn(5, 50)).apply()

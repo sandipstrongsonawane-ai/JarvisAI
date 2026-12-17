@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * JARVIS TTS — Maya-style pipeline:
- *   Gemini TTS streaming (natural voice, plays as chunks arrive)
+ *   Hunter/PocketTTS on-device Hindi voice (DEFAULT — instant, offline, warm Hindi)
+ *   → Gemini TTS streaming (natural voice, plays as chunks arrive)
  *   → Piper on-device (instant offline)
  *   → ElevenLabs (when explicitly enabled)
  *   → Android system TTS (always-available fallback).
@@ -27,6 +28,7 @@ class TextToSpeechHelper(context: Context) {
 
     private val app = context.applicationContext
     private val settings = SettingsManager(app)
+    private val pocket = PocketTtsEngine.shared(app)
     private val piper = PiperTtsEngine(app)
     private val geminiTts = GeminiTtsClient(app)
     private val elevenLabs = ElevenLabsTtsClient(app)
@@ -107,6 +109,24 @@ class TextToSpeechHelper(context: Context) {
         startBargeInWindow()
 
         // Maya-style voice pipeline:
+        // 0. Hunter TTS — on-device Hindi voice (PocketTTS engine). DEFAULT:
+        //    instant (no network), warm Hindi, awaited until playback drains.
+        //    Falls through when model files are missing or synthesis fails.
+        if (pocket.isReady && settings.getHunterTtsEnabled()) {
+            val ok = try {
+                pocket.speakAwait(cleaned)
+            } catch (e: Exception) {
+                Log.w(TAG, "Hunter TTS error: ${e.message}")
+                false
+            }
+            if (ok) {
+                bargeIn.stop()
+                Log.i(TAG, "Spoke via Hunter TTS (on-device Hindi)")
+                return
+            }
+            Log.w(TAG, "Hunter TTS failed (${pocket.lastError}) — falling back")
+        }
+
         // 1. Gemini TTS STREAMING — audio chunks start playing as they arrive
         //    (natural Leda Indian voice, same key as the brain). Awaited so the
         //    mic never opens mid-sentence.
@@ -246,6 +266,7 @@ class TextToSpeechHelper(context: Context) {
 
     fun stop() {
         bargeIn.stop()
+        try { pocket.stop() } catch (_: Exception) {}
         try { geminiTts.stop() } catch (_: Exception) {}
         try { elevenLabs.stop() } catch (_: Exception) {}
         try { piper.stop() } catch (_: Exception) {}

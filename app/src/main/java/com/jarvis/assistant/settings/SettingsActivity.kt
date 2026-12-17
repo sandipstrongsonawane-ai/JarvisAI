@@ -282,6 +282,23 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         root.addView(sectionCard {
+            addView(sectionTitle("Hunter Voice — on-device Hindi (default)"))
+            addView(bodyText("Maya jaisi friendly Hindi awaaz — phone par offline chalti hai, internet ke bina turant bolti hai. Model files: Download/pocket-tts/ folder me chahiye (~200 MB)."))
+            val hunterStatus = bodyText(if (settings.getHunterTtsEnabled()) "Hunter voice: ENABLED" else "Hunter voice: DISABLED")
+            addView(hunterStatus)
+            lateinit var hunterBtn: Button
+            hunterBtn = hudButton(if (settings.getHunterTtsEnabled()) "DISABLE HUNTER VOICE" else "ENABLE HUNTER VOICE") {
+                val now = !settings.getHunterTtsEnabled()
+                settings.setHunterTtsEnabled(now)
+                hunterStatus.text = if (now) "Hunter voice: ENABLED" else "Hunter voice: DISABLED"
+                hunterBtn.text = if (now) "DISABLE HUNTER VOICE" else "ENABLE HUNTER VOICE"
+                if (now) tts.speak("Namaste! Main Hunter voice me bol rahi hoon.")
+                toast(if (now) "Hunter voice on." else "Hunter voice off — cloud voice use hogi.")
+            }
+            addView(hunterBtn)
+        })
+
+        root.addView(sectionCard {
             addView(sectionTitle("Your Name"))
             val nameInput = hudEditText(settings.getUserName())
             addView(nameInput)
