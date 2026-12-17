@@ -15,8 +15,12 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * JARVIS TTS — ElevenLabs (best, when configured) → Piper (on-device) →
- * Android system TTS (always-available fallback).
+ * JARVIS TTS — Maya-style pipeline:
+ *   Gemini TTS streaming (natural voice, plays as chunks arrive)
+ *   → Piper on-device (instant offline)
+ *   → ElevenLabs (when explicitly enabled)
+ *   → Android system TTS (always-available fallback).
+ * Barge-in VAD lets the user interrupt mid-speech, Maya-style.
  * Never goes fully mute if the device has any TTS engine.
  */
 class TextToSpeechHelper(context: Context) {
@@ -102,8 +106,26 @@ class TextToSpeechHelper(context: Context) {
         // Open the barge-in window while Jarvis speaks (Maya-style interrupt).
         startBargeInWindow()
 
-        // FAST PATH (Piper TTS first for instant offline voice):
-        // Use Piper immediately for fastest response (free, offline, no network delay)
+        // Maya-style voice pipeline:
+        // 1. Gemini TTS STREAMING — audio chunks start playing as they arrive
+        //    (natural Leda Indian voice, same key as the brain). Awaited so the
+        //    mic never opens mid-sentence.
+        if (geminiTts.isConfigured) {
+            val ok = try {
+                geminiTts.speak(cleaned)
+            } catch (e: Exception) {
+                Log.w(TAG, "Gemini TTS error: ${e.message}")
+                false
+            }
+            if (ok) {
+                bargeIn.stop()
+                Log.i(TAG, "Spoke via Gemini TTS (streaming)")
+                return
+            }
+            Log.w(TAG, "Gemini TTS failed (${geminiTts.lastError}) — falling back")
+        }
+
+        // 2. Piper on-device (instant, no network) when the native stack is ready
         if (piper.isReady) {
             val ok = try {
                 piper.stop()
@@ -114,13 +136,13 @@ class TextToSpeechHelper(context: Context) {
             }
             if (ok) {
                 bargeIn.stop()
-                Log.i(TAG, "Spoke via Piper (fast offline)")
+                Log.i(TAG, "Spoke via Piper (offline)")
+                delayFor(cleaned)
                 return
             }
-            Log.w(TAG, "Piper speak failed — trying cloud")
         }
 
-        // Cloud TTS (ElevenLabs) - premium voice, needs internet
+        // 3. ElevenLabs when explicitly enabled
         if (elevenLabs.isConfigured && settings.getPreferCloudVoice()) {
             val ok = try { elevenLabs.speak(cleaned) } catch (_: Exception) { false }
             if (ok) {
@@ -131,7 +153,7 @@ class TextToSpeechHelper(context: Context) {
             }
         }
 
-        // Fallback: Android native TTS
+        // 4. Android system TTS — always-available last resort
         speakAndroid(cleaned)
         bargeIn.stop()
         delayFor(cleaned)
