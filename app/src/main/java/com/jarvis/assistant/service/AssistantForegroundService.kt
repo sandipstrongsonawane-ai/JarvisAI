@@ -594,30 +594,26 @@ class AssistantForegroundService : Service() {
         beginStt(false)
     }
 
-    /** Robust TTS with multiple fallbacks to ensure voice always speaks */
-    private fun speakSafely(text: String) {
-        when {
-            text.isBlank() -> {
-                android.util.Log.w("JarvisService", "Empty speech text")
-            }
-            else -> {
-                try {
-                    // Primary: use speakAwait for proper serialization
-                    scope.launch(Dispatchers.Main) {
-                        try {
-                            tts.speakAwait(text)
-                        } catch (e: Exception) {
-                            // Fallback 1: quick speak
-                            android.util.Log.w("JarvisService", "speakAwait failed: ${e.message}")
-                            try { tts.speak(text) } catch (e2: Exception) {
-                                // Fallback 2: emergency speak
-                                android.util.Log.w("JarvisService", "speak fallback failed: ${e2.message}")
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("JarvisService", "speakSafely error: ${e.message}")
-                }
+    /**
+     * Robust TTS with fallbacks so voice always speaks. SUSPENDS until playback
+     * finishes, so callers don't re-open the mic / re-arm wake while Jarvis is
+     * still talking (that caused echo + interrupted replies).
+     */
+    private suspend fun speakSafely(text: String) {
+        if (text.isBlank()) {
+            android.util.Log.w("JarvisService", "Empty speech text")
+            return
+        }
+        try {
+            // Primary: speakAwait serializes and waits for playback to complete.
+            tts.speakAwait(text)
+        } catch (e: Exception) {
+            // Fallback 1: fire-and-forget speak if await fails.
+            android.util.Log.w("JarvisService", "speakAwait failed: ${e.message}")
+            try {
+                tts.speak(text)
+            } catch (e2: Exception) {
+                android.util.Log.e("JarvisService", "speak fallback failed: ${e2.message}")
             }
         }
     }

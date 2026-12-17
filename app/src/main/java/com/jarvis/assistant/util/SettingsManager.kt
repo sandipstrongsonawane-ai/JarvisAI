@@ -78,11 +78,11 @@ class SettingsManager(context: Context) {
 
     // Background wake-word listening (must stay INSIDE the class)
     
-    /** Wake-word master switch. Default OFF to avoid accidental mic/beep loops. */
-    fun getWakeWordEnabled(): Boolean = prefs.getBoolean("wake_word_enabled_v2", false)
+    /** Wake-word master switch. Maya-style always-on: default ON so "Hey Jarvis" works out of the box. */
+    fun getWakeWordEnabled(): Boolean = prefs.getBoolean("wake_word_enabled_v2", true)
     fun setWakeWordEnabled(v: Boolean) = prefs.edit().putBoolean("wake_word_enabled_v2", v).apply()
 
-    fun getBackgroundListen(): Boolean = prefs.getBoolean("background_listen_v2", false)
+    fun getBackgroundListen(): Boolean = prefs.getBoolean("background_listen_v2", true)
     fun setBackgroundListen(enabled: Boolean) =
         prefs.edit().putBoolean("background_listen_v2", enabled).apply()
 
@@ -116,8 +116,8 @@ class SettingsManager(context: Context) {
     fun getAppLimitsEnabled(): Boolean = prefs.getBoolean("app_limits_enabled", false)
     fun setAppLimitsEnabled(enabled: Boolean) = prefs.edit().putBoolean("app_limits_enabled", enabled).apply()
 
-    /** Auto follow-up listen after reply (can cause repeated beeps on some devices). */
-    fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", false)
+    /** Maya-style follow-up: after a reply, keep the mic open briefly for the next command. Default ON. */
+    fun getAutoFollowUpListen(): Boolean = prefs.getBoolean("auto_follow_up_listen_v1", true)
     fun setAutoFollowUpListen(enabled: Boolean) =
         prefs.edit().putBoolean("auto_follow_up_listen_v1", enabled).apply()
 

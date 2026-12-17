@@ -64,7 +64,7 @@ class GeminiTtsClient(private val context: Context) {
             "professional" -> "Kore"
             "funny" -> "Puck"
             "girlfriend" -> "Leda"  // Female, Indian-accent friendly
-            else -> "Aoede"
+            else -> "Leda"          // friend + default -> warm Indian-friendly voice
         }
     }
 
