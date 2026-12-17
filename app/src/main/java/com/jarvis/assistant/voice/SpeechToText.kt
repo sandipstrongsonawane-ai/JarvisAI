@@ -66,7 +66,7 @@ class SpeechToText(private val context: Context) {
         }
         Thread({
             try {
-                val wav = captureWav(maxMs = 10_000, silenceMs = 1_200)
+                val wav = captureWav(maxMs = 8_000, silenceMs = 800)
                 if (wav == null || wav.size < 64_000) {
                     mainHandler.post { onError("No usable audio captured") }
                     return@Thread

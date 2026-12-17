@@ -187,8 +187,8 @@ EXAMPLES OF TONE:
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "application/json")
                 doOutput = true
-                connectTimeout = 20_000
-                readTimeout = 45_000
+                connectTimeout = 10_000
+                readTimeout = 20_000
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
 

@@ -165,35 +165,34 @@ class AssistantForegroundService : Service() {
             registerReceiver(powerReceiver, android.content.IntentFilter(android.content.Intent.ACTION_POWER_CONNECTED))
         } catch (_: Exception) {}
         // Announce incoming messages/calls when a notification arrives (voice-first).
+        // Local promo filter only (no slow network classification). Off by default.
         com.jarvis.assistant.notifications.JarvisNotificationListener.onIncomingMessage =
             { appLabel, from, body, _pkg ->
                 val sm = com.jarvis.assistant.util.SettingsManager(this)
-                if (sm.getAnnounceNotifications() && !sm.getAsleep()) {
-                val short = if (body.length > 140) body.take(140) + "…" else body
-                val who = from.ifBlank { appLabel }
-                val msg = "$appLabel pe $who ka message aaya: $short"
-                // The BRAIN decides: only interrupt the user when it actually matters.
-                // Gemini down / no key -> local promo filter, never announce everything.
-                scope.launch {
-                    val geminiKey = sm.getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
-                    val important = if (geminiKey.isNotBlank() && networkStatus.isOnline()) {
+                if (sm.getAnnounceNotifications() && !sm.getAsleep() && !looksPromo(body) && !listenCycleRunning) {
+                    val short = if (body.length > 140) body.take(140) + "…" else body
+                    val who = from.ifBlank { appLabel }
+                    val msg = "$appLabel pe $who ka message aaya: $short"
+                    scope.launch {
+                        if (listenCycleRunning) return@launch
+                        forceReleaseCommandMic()
                         try {
-                            gemini.isImportantMessage(appLabel, from, body)
-                        } catch (_: Exception) { null }
-                    } else null
-                    val say = important ?: !looksPromo(body)
-                    if (!say) {
-                        android.util.Log.d("JarvisService", "Notification ignored (not important): $appLabel")
-                        return@launch
-                    }
-                    // Don't interrupt active listening/command; queue as gentle speak.
-                    if (!listenCycleRunning) {
-                        scope.launch {
-                            try { tts.speakAwait(msg) } catch (_: Exception) { try { tts.speak(msg) } catch (_: Exception) {} }
-                            startFollowUpListen()
+                            listener?.onStateChanged(BrainState.SPEAKING)
+                            tts.speakAwait(msg)
+                        } catch (_: Exception) {
+                            try { tts.speak(msg) } catch (_: Exception) {}
+                        } finally {
+                            listener?.onStateChanged(BrainState.IDLE)
+                        }
+                        // Keep conversation flowing: open mic so user can reply without "Hey Jarvis".
+                        val sm2 = com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService)
+                        if (!sm2.getAsleep() && sm2.getAutoFollowUpListen() && !listenCycleRunning) {
+                            mainHandler.postDelayed({ if (!listenCycleRunning) startListeningCycle() }, 250L)
+                        } else {
+                            val wakeOn = sm2.getWakeWordEnabled() && sm2.getBackgroundListen()
+                            if (wakeOn) resumeWakeSoon(300L)
                         }
                     }
-                }
                 }
             }
         executor = CommandExecutor(this)
@@ -394,59 +393,15 @@ class AssistantForegroundService : Service() {
      * speak the next command without saying "Hey Jarvis" again.
      */
     private fun startFollowUpListen() {
-        // Called after TTS has already finished (speakAwait). Small pause only.
-        mainHandler.postDelayed({
-            if (listenCycleRunning) return@postDelayed
-            val sm = com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService)
-            if (!sm.getAutoFollowUpListen()) {
-                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen() && sm.getSttContinuousWake()
-                if (wakeOn) resumeWakeSoon(800L)
-                return@postDelayed
-            }
-            releaseAllMics()
-            listenCycleRunning = true
-            lastListenCycleMs = System.currentTimeMillis()
-            try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
-            try { com.jarvis.assistant.ui.ActivationEdgeOverlay.show(this@AssistantForegroundService) } catch (_: Exception) {}
-            listener?.onStateChanged(BrainState.LISTENING)
-            try {
-                stt.listenOnce(
-                    onResult = { speech ->
-                        listenCycleRunning = false
-                        releaseAllMics()
-                        val s = speech.trim()
-                        val cancel = s.equals("stop", true) || s.equals("cancel", true) ||
-                            s.equals("never mind", true) || s.equals("nevermind", true) ||
-                            s.equals("bas", true) || s.equals("cancel karo", true) ||
-                            s.equals("chup", true) || s.equals("so jao", true) ||
-                            s.equals("band karo", true) || s.equals("band ho jao", true)
-                        if (s.isNotBlank() && !cancel) {
-                            handleUserSpeech(s)
-                        } else {
-                            try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
-                            try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
-                            listener?.onStateChanged(BrainState.IDLE)
-                            val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                            if (wakeOn) resumeWakeSoon(600L)
-                        }
-                    },
-                    onError = {
-                        listenCycleRunning = false
-                        releaseAllMics()
-                        try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
-                        try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
-                        listener?.onStateChanged(BrainState.IDLE)
-                        val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                        if (wakeOn) resumeWakeSoon(600L)
-                    }
-                )
-            } catch (_: Exception) {
-                listenCycleRunning = false
-                releaseAllMics()
-                val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                if (wakeOn) resumeWakeSoon(600L)
-            }
-        }, 350L)
+        // Follow-up now uses the normal listen cycle (handles timeouts/Deepgram/retry consistently).
+        if (listenCycleRunning) return
+        val sm = com.jarvis.assistant.util.SettingsManager(this@AssistantForegroundService)
+        if (sm.getAsleep() || !sm.getAutoFollowUpListen()) {
+            val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
+            if (wakeOn) resumeWakeSoon(500L)
+            return
+        }
+        startListeningCycle()
     }
 
     /**
@@ -641,19 +596,18 @@ class AssistantForegroundService : Service() {
             // Always speak something - with multiple fallback strategies
             speakSafely(speechText)
             listener?.onStateChanged(BrainState.IDLE)
-            // Optional follow-up listen (off by default to prevent repeated beep/listen loops).
+            // Follow-up: keep mic open briefly so user can reply without "Hey Jarvis".
             mainHandler.postDelayed({
                 val sm = SettingsManager(this@AssistantForegroundService)
                 if (sm.getAsleep()) {
-                    // Sleeping: only the light on-device wake engine may run.
                     resumeWakeSoon(1200L)
                 } else if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
-                    startFollowUpListen()
+                    startListeningCycle()
                 } else {
                     val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                    if (wakeOn) resumeWakeSoon(300L)  // Faster resume for better responsiveness
+                    if (wakeOn) resumeWakeSoon(300L)
                 }
-            }, 200L)  // Reduced delay after speaking
+            }, 150L)
         }
     }
 
@@ -1260,9 +1214,25 @@ class AssistantForegroundService : Service() {
 
     private suspend fun processSpeech(speech: String): Pair<String, Boolean> {
 
-        // Multi-command: try cloud first (Gemini/LLM understands multi-step intent), then local fallback
+        // Multi-command: try offline first for speed; cloud multi-step only as fallback.
         val segments = com.jarvis.assistant.util.CommandChainSplitter.split(speech)
         if (segments != null && segments.size >= 2 && segments.size <= 5) {
+            val offlineReplies = mutableListOf<String>()
+            var allOffline = true
+            for ((i, seg) in segments.withIndex()) {
+                val result = try { offlineBrain.handle(seg, commandsOnly = true) } catch (_: Exception) { null }
+                if (result.isNullOrBlank()) {
+                    allOffline = false
+                    break
+                }
+                offlineReplies += result.trim()
+                if (i < segments.lastIndex) kotlinx.coroutines.delay(120)
+            }
+            if (allOffline && offlineReplies.isNotEmpty()) {
+                val summary = "Kiya gaya: ${offlineReplies.joinToString(". ")}."
+                return summary to true
+            }
+
             val geminiKey = SettingsManager(this).getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
             val cloudCmd = if (geminiKey.isNotBlank() && networkStatus.isOnline()) {
                 try { gemini.getCommand(speech, buildJarvisContext(speech)) } catch (_: Exception) { null }
@@ -1273,19 +1243,20 @@ class AssistantForegroundService : Service() {
                 for ((i, step) in steps.withIndex()) {
                     val result = try { executor.execute(step) } catch (e: Exception) { "Step ${i+1} fail ho gaya" }
                     replies += result.ifBlank { "Done" }
-                    if (i < steps.lastIndex) kotlinx.coroutines.delay(200)
+                    if (i < steps.lastIndex) kotlinx.coroutines.delay(120)
                 }
                 val summary = "Kiya gaya: ${replies.joinToString(". ")}."
                 return summary to true
             }
-            // No cloud multi-step or not understood: try offline for each segment
-            val offlineReplies = mutableListOf<String>()
+
+            // Last fallback: run each segment through normal offline handling (allows conversational/offline replies).
+            val fallbackReplies = mutableListOf<String>()
             for ((i, seg) in segments.withIndex()) {
                 val result = try { offlineBrain.handle(seg) } catch (_: Exception) { null }
-                offlineReplies += (result ?: seg.take(20)).trim()
-                if (i < segments.lastIndex) kotlinx.coroutines.delay(200)
+                fallbackReplies += (result ?: seg.take(20)).trim()
+                if (i < segments.lastIndex) kotlinx.coroutines.delay(120)
             }
-            val summary = "Kiya gaya: ${offlineReplies.joinToString(". ")}."
+            val summary = "Kiya gaya: ${fallbackReplies.joinToString(". ")}."
             return summary to true
         }
 
