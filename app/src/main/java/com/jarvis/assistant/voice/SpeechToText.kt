@@ -21,6 +21,8 @@ class SpeechToText(private val context: Context) {
     @Volatile private var activeRecord: android.media.AudioRecord? = null
     @Volatile private var captureCancelled = false
     @Volatile private var captureSession: Long = 0L
+    @Volatile var lastError: String = ""
+        private set
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val wakeWords = listOf(
@@ -444,6 +446,8 @@ class SpeechToText(private val context: Context) {
                     android.media.AudioFormat.ENCODING_PCM_16BIT
                 )
                 if (minBuf <= 0) {
+                    lastError = "Vosk: minBuf <= 0"
+                    com.jarvis.assistant.util.JarvisLog.d("STT", lastError)
                     if (!captureCancelled) mainHandler.post(onError)
                     return@Thread
                 }
@@ -456,7 +460,9 @@ class SpeechToText(private val context: Context) {
                 )
                 activeRecord = record
                 if (record.state != android.media.AudioRecord.STATE_INITIALIZED) {
-                    Log.w("SpeechToText", "Vosk AudioRecord not initialized")
+                    lastError = "Vosk: AudioRecord not initialized"
+                    com.jarvis.assistant.util.JarvisLog.d("STT", lastError)
+                    Log.w("SpeechToText", lastError)
                     if (!captureCancelled) mainHandler.post(onError)
                     return@Thread
                 }
@@ -503,7 +509,9 @@ class SpeechToText(private val context: Context) {
                 else mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
             } catch (e: Exception) {
                 if (!captureCancelled) {
-                    Log.e("SpeechToText", "Vosk STT failed: ${e.message}")
+                    lastError = "Vosk: ${e.javaClass.simpleName}: ${e.message}"
+                    com.jarvis.assistant.util.JarvisLog.d("STT", lastError)
+                    Log.e("SpeechToText", "Vosk STT failed: ${e.message}", e)
                     mainHandler.post(onError)
                 }
             } finally {

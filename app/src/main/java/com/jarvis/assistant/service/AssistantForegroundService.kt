@@ -117,6 +117,7 @@ class AssistantForegroundService : Service() {
     private var lastListenCycleMs = 0L
     @Volatile private var listenCycleRunning = false
     @Volatile private var listenCycleId: Long = 0L
+    @Volatile private var voskDisabledThisSession = false
 
     interface AssistantListener {
         fun onStateChanged(state: BrainState)
@@ -559,15 +560,18 @@ class AssistantForegroundService : Service() {
                 // If setting was never enabled but model exists, still try Vosk (reliable offline).
                 val voskPrefOn = sm.getUseVoskStt()
                 val voskAvailable = stt.isVoskModelAvailable()
-                if (!triedVosk && voskAvailable && (voskPrefOn || !sm.wasVoskSttConfigured())) {
+                if (!triedVosk && !voskDisabledThisSession && voskAvailable && (voskPrefOn || !sm.wasVoskSttConfigured())) {
                     stt.listenOnceVosk(
                         apiKey = "",
                         onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                         onError = {
                             if (!isCurrentCycle()) return@listenOnceVosk
                             android.util.Log.w("JarvisService", "Vosk STT failed — cloud fallback")
-                            com.jarvis.assistant.util.JarvisLog.d("STT", "vosk failed, fallback cloud")
-                            beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true, languageTag = languageTag)
+                            com.jarvis.assistant.util.JarvisLog.d("STT", "vosk failed, fallback cloud: ${stt.lastError}")
+                            voskDisabledThisSession = true
+                            mainHandler.postDelayed({
+                                if (isCurrentCycle()) beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true, languageTag = languageTag)
+                            }, 300L)
                         }
                     )
                     return
