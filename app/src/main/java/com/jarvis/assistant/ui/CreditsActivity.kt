@@ -102,58 +102,6 @@ class CreditsActivity : AppCompatActivity() {
             "Is credits screen ka rounded UI font.",
             "https://github.com/googlefonts/nunito",
             "nunito-ofl.txt"
-        ),
-        Credit(
-            "Microsoft Fluent UI Emoji",
-            "MIT",
-            "App UI ke emoji assets.",
-            "https://github.com/microsoft/fluentui-emoji",
-            "fluentui-emoji-mit.txt"
-        ),
-        Credit(
-            "JetBrains Mono",
-            "SIL Open Font License 1.1",
-            "UI monospace font.",
-            "https://github.com/JetBrains/JetBrainsMono",
-            "jetbrains-mono-ofl.txt"
-        ),
-        Credit(
-            "Rajdhani",
-            "SIL Open Font License 1.1",
-            "UI display font.",
-            "https://github.com/itfoundry/rajdhani",
-            "rajdhani-ofl.txt"
-        )
-    )
-
-    private val referencedCredits = listOf(
-        Credit(
-            "Indus-Labs indus-pocket-tts",
-            "CC BY 4.0",
-            "Hindi/Hinglish 6-layer PocketTTS fine-tune. Abhi APK me bundled nahi — native runtime ke liye ONNX export chahiye.",
-            "https://huggingface.co/Indus-Labs/indus-pocket-tts",
-            "indus-pocket-tts-licence.txt"
-        ),
-        Credit(
-            "DTLN-aec — Nils L. Westhausen",
-            "MIT",
-            "Dual-signal AEC TensorFlow Lite models. Evaluate kiya gaya, APK size aur runtime test bina abhi bundled nahi.",
-            "https://github.com/breizhn/DTLN",
-            "dtln-aec-mit.txt"
-        ),
-        Credit(
-            "YAMNet — Google / TensorFlow",
-            "Apache 2.0",
-            "Audio event (jaise hasi) detection model. Evaluate kiya gaya, abhi bundled nahi.",
-            "https://github.com/tensorflow/models/tree/master/research/audioset/yamnet",
-            "yamnet-apache-2.0.txt"
-        ),
-        Credit(
-            "pywebrtc-audio — Strands Labs",
-            "Apache 2.0",
-            "Python bindings for WebRTC APM (AEC3/NS/AGC/VAD). Reference only; Android par native WebRTC AEC3 use hota hai.",
-            "https://github.com/strands-labs/pywebrtc-audio",
-            "pywebrtc-apache-2.0.txt"
         )
     )
 
@@ -199,9 +147,6 @@ class CreditsActivity : AppCompatActivity() {
 
         root.addView(sectionHeading("Used in Jarvis"))
         activeCredits.forEach { root.addView(creditCard(it)) }
-
-        root.addView(sectionHeading("Reviewed / referenced (not bundled)"))
-        referencedCredits.forEach { root.addView(creditCard(it)) }
 
         root.addView(Button(this).apply {
             text = "CLOSE"
