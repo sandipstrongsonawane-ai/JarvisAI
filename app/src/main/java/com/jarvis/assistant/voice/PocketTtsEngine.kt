@@ -270,7 +270,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
                     .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
-                maxOf(minBuf, SAMPLE_RATE), // >= 0.5 s buffer
+                maxOf(minBuf, SAMPLE_RATE * 2), // >= 1 s buffer (PCM16 mono bytes)
                 AudioTrack.MODE_STREAM,
                 0
             )
