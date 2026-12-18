@@ -60,7 +60,6 @@ class PocketTtsEngine private constructor(private val app: Context) {
         private const val TAG = "PocketTTS"
         private const val VOICE_NAME = "jarvis"
         private const val SAMPLE_RATE = 24000
-        private const val BYTES_PER_SECOND = SAMPLE_RATE * 2 // PCM16 mono
 
         private const val FILE_TEXT = "text_conditioner.onnx"
         private const val FILE_MAIN = "flow_lm_main_int8.onnx"
@@ -271,7 +270,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
                     .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
-                maxOf(minBuf, BYTES_PER_SECOND), // >= 1 s buffer
+                maxOf(minBuf, SAMPLE_RATE), // >= 0.5 s buffer
                 AudioTrack.MODE_STREAM,
                 0
             )
@@ -281,66 +280,33 @@ class PocketTtsEngine private constructor(private val app: Context) {
         }
         activeTrack = track
 
-        // Select the voice exactly like Maya does before each utterance.
-        val voiceCode = try { PocketTtsNative.nativeSetVoice(id, VOICE_NAME) } catch (_: Exception) { -1 }
-        if (voiceCode != 0) {
-            Log.w(TAG, "nativeSetVoice failed (code=$voiceCode)")
-            try { track.release() } catch (_: Exception) {}
-            activeTrack = null
-            return false
-        }
+        val feedAec = try {
+            com.jarvis.assistant.util.SettingsManager(app).getBargeIn()
+        } catch (_: Exception) { false }
 
-        val startedMs = System.currentTimeMillis()
         var bytesWritten = 0L
-        var writeFailed = false
         val sink = object : PcmSink {
             override fun onPcm(buffer: ByteArray, length: Int): Boolean {
                 if (cutRequested) return false
-                try {
-                    var off = 0
-                    while (off < length) {
-                        if (cutRequested) return false
-                        val w = track.write(buffer, off, length - off)
-                        if (w <= 0) {
-                            writeFailed = true
-                            return false
-                        }
-                        if (off == 0) {
-                            Aec3Bridge.onPlaybackPcm(buffer, w)
-                        } else {
-                            Aec3Bridge.onPlaybackPcm(buffer.copyOfRange(off, off + w), w)
-                        }
-                        off += w
+                return try {
+                    val w = track.write(buffer, 0, length)
+                    if (w <= 0) false else {
                         bytesWritten += w
+                        if (feedAec) Aec3Bridge.onPlaybackPcm(buffer, w)
+                        true
                     }
-                    // Real-time pacing exactly like Maya's PcmSink (48,000 B/s =
-                    // 24 kHz mono PCM16): stay at playback speed instead of dumping
-                    // the whole utterance at once, sleeping <= 20 ms per loop so
-                    // stop()/barge-in cancels within a frame.
-                    val expectedMs = bytesWritten * 1000L / BYTES_PER_SECOND
-                    while (!cutRequested) {
-                        val lag = expectedMs - (System.currentTimeMillis() - startedMs)
-                        if (lag <= 0) break
-                        try {
-                            Thread.sleep(minOf(lag, 20L))
-                        } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            return false
-                        }
-                    }
-                    return !cutRequested
                 } catch (e: Exception) {
-                    writeFailed = true
                     Log.w(TAG, "pcm write failed: ${e.message}")
-                    return false
+                    false
                 }
             }
         }
 
         return try {
             track.play()
-            // Feed the played PCM (24 kHz) as the echo reference for AEC3 barge-in.
-            Aec3Bridge.startUtterance(track)
+            // Feed the played PCM (24 kHz) as the echo reference for AEC3 barge-in
+            // only when barge-in is actually enabled.
+            if (feedAec) Aec3Bridge.startUtterance(track)
             val result = PocketTtsNative.nativeSpeak(id, text.toByteArray(Charsets.UTF_8), sink)
             // Wait for the buffered tail to drain so the mic never opens mid-word.
             val frames = bytesWritten / 2
@@ -355,7 +321,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
             when {
                 result == PocketTtsNative.SPOKEN -> true
                 // Interrupted via stop()/barge-in: not an error, don't fall back.
-                result == PocketTtsNative.CUT && !writeFailed -> true
+                result == PocketTtsNative.CUT -> true
                 else -> {
                     Log.w(TAG, "nativeSpeak result=$result " +
                         (PocketTtsNative.nativeLastError(id) ?: ""))
@@ -366,7 +332,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
             Log.w(TAG, "speak failed: ${e.message}")
             false
         } finally {
-            Aec3Bridge.endUtterance()
+            if (feedAec) Aec3Bridge.endUtterance()
             activeTrack = null
             try { track.stop() } catch (_: Exception) {}
             try { track.release() } catch (_: Exception) {}

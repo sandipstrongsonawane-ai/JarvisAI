@@ -28,7 +28,7 @@ class BargeInDetector(private val context: Context) {
 
     /** Speech-vs-idle noise gate; raise if Jarvis's own voice triggers it. */
     @Volatile
-    var thresholdRms: Double = 900.0
+    var thresholdRms: Double = 1800.0
 
     fun isRunning(): Boolean = running.get()
 
@@ -38,6 +38,13 @@ class BargeInDetector(private val context: Context) {
             != PackageManager.PERMISSION_GRANTED
         ) {
             // Caller must hold RECORD_AUDIO; skip silently otherwise.
+            return
+        }
+        // Without the echo canceller, Jarvis's own speaker output would trip the
+        // RMS gate and cut its reply after 1-2 seconds. Only run barge-in when
+        // AEC3 is actually available; otherwise let Jarvis finish speaking.
+        if (!Aec3Bridge.isEngineAvailable) {
+            Log.i(TAG, "BargeIn skipped — AEC3 unavailable (won't risk self-cut)")
             return
         }
         running.set(true)
@@ -83,8 +90,10 @@ class BargeInDetector(private val context: Context) {
             while (running.get() && !Thread.currentThread().isInterrupted) {
                 val read = record.read(samples, 0, samples.size)
                 if (read <= 0) continue
-                val useClean = read == samples.size && Aec3Bridge.processCapture(samples, clean)
-                val frame = if (useClean) clean else samples
+                // Only judge the AEC3-cleaned signal; raw mic samples contain
+                // Jarvis's own playback and would self-trigger immediately.
+                if (read != samples.size || !Aec3Bridge.processCapture(samples, clean)) continue
+                val frame = clean
                 var sum = 0.0
                 for (i in 0 until read) {
                     val s = frame[i].toDouble()
@@ -115,6 +124,6 @@ class BargeInDetector(private val context: Context) {
 
     companion object {
         private const val TAG = "BargeIn"
-        private const val SUSTAIN_MS = 150  // ~15 frames of 10 ms
+        private const val SUSTAIN_MS = 300  // ~30 frames of 10 ms (less twitchy)
     }
 }

@@ -198,6 +198,7 @@ class TextToSpeechHelper(context: Context) {
     }
 
     private fun startBargeInWindow() {
+        if (!settings.getBargeIn()) return
         val cb = onBargeIn ?: return
         bargeIn.start {
             try { stop() } catch (_: Exception) {}
@@ -298,6 +299,6 @@ class TextToSpeechHelper(context: Context) {
 
     companion object {
         private const val TAG = "JarvisTTS"
-        private const val HUNTER_INIT_WAIT_MS = 5000L
+        private const val HUNTER_INIT_WAIT_MS = 8000L
     }
 }

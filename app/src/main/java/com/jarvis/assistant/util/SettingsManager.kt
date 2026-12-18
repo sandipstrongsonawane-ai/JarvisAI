@@ -123,10 +123,10 @@ class SettingsManager(context: Context) {
     fun setAutoFollowUpListen(enabled: Boolean) =
         prefs.edit().putBoolean("auto_follow_up_listen_v1", enabled).apply()
 
-    /** Maya-style barge-in: talk over Jarvis to interrupt its reply (default on). */
-    fun getBargeIn(): Boolean = prefs.getBoolean("barge_in_v1", true)
+    /** Maya-style barge-in: talk over Jarvis to interrupt its reply (default off — self-echo can cut replies). */
+    fun getBargeIn(): Boolean = prefs.getBoolean("barge_in_v2", false)
     fun setBargeIn(enabled: Boolean) =
-        prefs.edit().putBoolean("barge_in_v1", enabled).apply()
+        prefs.edit().putBoolean("barge_in_v2", enabled).apply()
 
     /** Hunter on-device Hindi voice (PocketTTS engine, extracted from Maya). Default ON. */
     fun getHunterTtsEnabled(): Boolean = prefs.getBoolean("hunter_tts_v1", true)
