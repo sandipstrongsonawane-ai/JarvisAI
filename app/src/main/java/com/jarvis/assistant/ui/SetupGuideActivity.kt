@@ -18,14 +18,15 @@ import androidx.core.content.ContextCompat
 import com.jarvis.assistant.R
 import com.jarvis.assistant.service.AssistantForegroundService
 import com.jarvis.assistant.util.SettingsManager
-import com.jarvis.assistant.voice.GeminiTtsClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class SetupGuideActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.Main)
+    private var tts: com.jarvis.assistant.voice.TextToSpeechHelper? = null
     private lateinit var statusBox: LinearLayout
     private lateinit var settings: SettingsManager
 
@@ -182,14 +183,20 @@ class SetupGuideActivity : AppCompatActivity() {
     private fun speak(text: String) {
         scope.launch {
             try {
-                val t = GeminiTtsClient(this@SetupGuideActivity)
-                if (t.isConfigured) t.speak(text)
-                else {
-                    val tts = com.jarvis.assistant.voice.TextToSpeechHelper(this@SetupGuideActivity)
-                    tts.speak(text)
-                }
+                // One shared Hunter-first TTS helper — no separate Gemini TTS
+                // instance that could talk over the service in a different voice.
+                val helper = tts ?: com.jarvis.assistant.voice.TextToSpeechHelper(this@SetupGuideActivity)
+                    .also { tts = it }
+                helper.speakAwait(text)
             } catch (_: Exception) {}
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { tts?.shutdown() } catch (_: Exception) {}
+        tts = null
+        try { scope.cancel() } catch (_: Exception) {}
     }
 
     private fun card(title: String, status: String, action: String?, onClick: () -> Unit): LinearLayout {

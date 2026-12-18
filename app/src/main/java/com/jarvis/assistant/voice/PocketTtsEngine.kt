@@ -9,6 +9,7 @@ import android.util.Log
 import com.getmaya.android.agentic.ondevice.PcmSink
 import com.getmaya.android.agentic.ondevice.PocketTtsNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,6 +60,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
         private const val TAG = "PocketTTS"
         private const val VOICE_NAME = "jarvis"
         private const val SAMPLE_RATE = 24000
+        private const val BYTES_PER_SECOND = SAMPLE_RATE * 2 // PCM16 mono
 
         private const val FILE_TEXT = "text_conditioner.onnx"
         private const val FILE_MAIN = "flow_lm_main_int8.onnx"
@@ -210,9 +212,32 @@ class PocketTtsEngine private constructor(private val app: Context) {
     }
 
     /**
+     * Wait up to [timeoutMs] for the initial model load to finish. Returns true when
+     * ready. Returns immediately when there is nothing to load (no model files) or
+     * when a previous load attempt already failed (so failed engines don't add delay
+     * to every utterance).
+     */
+    suspend fun awaitReady(timeoutMs: Long): Boolean {
+        if (isReady) return true
+        if (initInProgress) {
+            // already loading — just wait below
+        } else if (hasModelFiles()) {
+            startInit()
+        } else {
+            return false
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!isReady && initInProgress && System.currentTimeMillis() < deadline) {
+            delay(40)
+        }
+        return isReady
+    }
+
+    /**
      * Synthesize + play [text], returning only when playback has drained (or failed).
-     * Returns false when the engine isn't ready or synthesis was cut/failed — callers
-     * then fall back to the next TTS engine.
+     * Returns false when the engine isn't ready or synthesis failed — callers then
+     * fall back to the next TTS engine. An intentional interruption (stop()/barge-in)
+     * is NOT a failure and returns true so callers don't start another voice.
      */
     suspend fun speakAwait(text: String): Boolean {
         if (!isReady) {
@@ -246,7 +271,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
                     .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
-                maxOf(minBuf, SAMPLE_RATE), // >= 1 s buffer
+                maxOf(minBuf, BYTES_PER_SECOND), // >= 1 s buffer
                 AudioTrack.MODE_STREAM,
                 0
             )
@@ -256,20 +281,58 @@ class PocketTtsEngine private constructor(private val app: Context) {
         }
         activeTrack = track
 
+        // Select the voice exactly like Maya does before each utterance.
+        val voiceCode = try { PocketTtsNative.nativeSetVoice(id, VOICE_NAME) } catch (_: Exception) { -1 }
+        if (voiceCode != 0) {
+            Log.w(TAG, "nativeSetVoice failed (code=$voiceCode)")
+            try { track.release() } catch (_: Exception) {}
+            activeTrack = null
+            return false
+        }
+
+        val startedMs = System.currentTimeMillis()
         var bytesWritten = 0L
+        var writeFailed = false
         val sink = object : PcmSink {
             override fun onPcm(buffer: ByteArray, length: Int): Boolean {
                 if (cutRequested) return false
-                return try {
-                    val w = track.write(buffer, 0, length)
-                    if (w <= 0) false else {
+                try {
+                    var off = 0
+                    while (off < length) {
+                        if (cutRequested) return false
+                        val w = track.write(buffer, off, length - off)
+                        if (w <= 0) {
+                            writeFailed = true
+                            return false
+                        }
+                        if (off == 0) {
+                            Aec3Bridge.onPlaybackPcm(buffer, w)
+                        } else {
+                            Aec3Bridge.onPlaybackPcm(buffer.copyOfRange(off, off + w), w)
+                        }
+                        off += w
                         bytesWritten += w
-                        Aec3Bridge.onPlaybackPcm(buffer, w)
-                        true
                     }
+                    // Real-time pacing exactly like Maya's PcmSink (48,000 B/s =
+                    // 24 kHz mono PCM16): stay at playback speed instead of dumping
+                    // the whole utterance at once, sleeping <= 20 ms per loop so
+                    // stop()/barge-in cancels within a frame.
+                    val expectedMs = bytesWritten * 1000L / BYTES_PER_SECOND
+                    while (!cutRequested) {
+                        val lag = expectedMs - (System.currentTimeMillis() - startedMs)
+                        if (lag <= 0) break
+                        try {
+                            Thread.sleep(minOf(lag, 20L))
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return false
+                        }
+                    }
+                    return !cutRequested
                 } catch (e: Exception) {
+                    writeFailed = true
                     Log.w(TAG, "pcm write failed: ${e.message}")
-                    false
+                    return false
                 }
             }
         }
@@ -289,11 +352,16 @@ class PocketTtsEngine private constructor(private val app: Context) {
             ) {
                 Thread.sleep(40)
             }
-            if (result != PocketTtsNative.SPOKEN) {
-                Log.w(TAG, "nativeSpeak result=$result " +
-                    (PocketTtsNative.nativeLastError(id) ?: ""))
+            when {
+                result == PocketTtsNative.SPOKEN -> true
+                // Interrupted via stop()/barge-in: not an error, don't fall back.
+                result == PocketTtsNative.CUT && !writeFailed -> true
+                else -> {
+                    Log.w(TAG, "nativeSpeak result=$result " +
+                        (PocketTtsNative.nativeLastError(id) ?: ""))
+                    false
+                }
             }
-            result == PocketTtsNative.SPOKEN
         } catch (e: Exception) {
             Log.w(TAG, "speak failed: ${e.message}")
             false

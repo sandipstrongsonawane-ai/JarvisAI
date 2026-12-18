@@ -105,14 +105,26 @@ class TextToSpeechHelper(context: Context) {
             .trim()
         if (cleaned.isEmpty()) return
 
-        // Open the barge-in window while Jarvis speaks (Maya-style interrupt).
+        val hunterEnabled = settings.getHunterTtsEnabled()
+        if (hunterEnabled && !pocket.isReady) {
+            // First reply after startup: the on-device ONNX graphs take ~1-3 s to
+            // load. Wait (bounded) for Hunter instead of immediately falling through
+            // to Gemini/Android TTS — that fallback was the glitchy "different
+            // voice" heard for the first 2-3 seconds of the session.
+            val ready = pocket.awaitReady(HUNTER_INIT_WAIT_MS)
+            if (!ready) {
+                Log.w(TAG, "Hunter not ready after wait (${pocket.lastError}) — using fallback")
+            }
+        }
+
+        // Open the barge-in window only once we are about to speak (Maya-style interrupt).
         startBargeInWindow()
 
         // Maya-style voice pipeline:
         // 0. Hunter TTS — on-device Hindi voice (PocketTTS engine). DEFAULT:
         //    instant (no network), warm Hindi, awaited until playback drains.
         //    Falls through when model files are missing or synthesis fails.
-        if (pocket.isReady && settings.getHunterTtsEnabled()) {
+        if (hunterEnabled && pocket.isReady) {
             val ok = try {
                 pocket.speakAwait(cleaned)
             } catch (e: Exception) {
@@ -286,5 +298,6 @@ class TextToSpeechHelper(context: Context) {
 
     companion object {
         private const val TAG = "JarvisTTS"
+        private const val HUNTER_INIT_WAIT_MS = 5000L
     }
 }
