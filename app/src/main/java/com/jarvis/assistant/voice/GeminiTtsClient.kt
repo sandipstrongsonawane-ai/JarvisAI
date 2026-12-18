@@ -68,16 +68,6 @@ class GeminiTtsClient(private val context: Context) {
         }
     }
 
-    /** Spoken delivery hint, so the voice matches the chosen persona. */
-    private fun styleHint(): String = when (settings.getPersona()) {
-        "girlfriend" ->
-            "softly, warmly and playfully, like a loving girlfriend talking casually " +
-                "to someone she is close to"
-        "professional" -> "clearly and confidently, in a calm professional tone"
-        "funny" -> "with a light, funny, upbeat tone"
-        else -> "warmly and naturally, like a close caring friend"
-    }
-
     private fun apiKey(): String {
         val fromSettings = settings.getGeminiApiKey().trim()
         val raw = if (fromSettings.isNotEmpty()) fromSettings else BuildConfig.GEMINI_API_KEY.trim()
@@ -334,16 +324,13 @@ class GeminiTtsClient(private val context: Context) {
     }
 
     private fun ttsBody(text: String): JSONObject = JSONObject().apply {
+        // Send ONLY the text to speak. Gemini TTS sometimes reads long delivery
+        // instructions ("Say warmly and naturally...") out loud, repeating them
+        // before/along with the reply. Tone comes from persona->voiceName(); the
+        // LLM already writes the reply in the right style/language.
         put("contents", JSONArray().put(JSONObject().apply {
             put("role", "user")
-            put("parts", JSONArray().put(JSONObject().put("text",
-                "Say ${styleHint()} (not robotic, no 'sir'), " +
-                    "in the same language the text is written in " +
-                    "(Hindi, Marathi, English or Hinglish) — do not translate, " +
-                    "do not change a single word. If it is Hindi or Hinglish, speak it " +
-                    "exactly like a native Indian speaker from India: natural Indian " +
-                    "accent and pronunciation, never a foreign/American accent: $text"
-            )))
+            put("parts", JSONArray().put(JSONObject().put("text", text)))
         }))
         put("generationConfig", JSONObject().apply {
             put("responseModalities", JSONArray().put("AUDIO"))
