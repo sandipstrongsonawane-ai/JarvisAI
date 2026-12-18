@@ -489,6 +489,7 @@ class AssistantForegroundService : Service() {
                 try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                 listener?.onStateChanged(BrainState.IDLE)
                 android.util.Log.w("JarvisService", "listen cycle timed out — reset")
+                com.jarvis.assistant.util.JarvisLog.d("STT", "timeout cycle=$cycleId")
                 resumeWakeSoon(800L)
             }
         }, 60000L)
@@ -508,6 +509,7 @@ class AssistantForegroundService : Service() {
                 s.equals("yes mam", true) ||
                 s.equals("listening", true)
             android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo cycle=$cycleId")
+            com.jarvis.assistant.util.JarvisLog.d("STT", "result='$s' echo=$echo cycle=$cycleId")
             // Stop-word detection: if user says "chup" or similar, stop TTS and close mic
             val stopWords = mutableSetOf("chup", "bas", "ruk", "ruko", "stop", "quiet", "chup jao")
             if (s.isNotBlank() && !echo && stopWords.contains(s.lowercase(Locale.getDefault()))) {
@@ -538,6 +540,7 @@ class AssistantForegroundService : Service() {
             try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
             listener?.onStateChanged(BrainState.IDLE)
             android.util.Log.w("JarvisService", "STT onError final cycle=$cycleId")
+            com.jarvis.assistant.util.JarvisLog.d("STT", "final error cycle=$cycleId")
             resumeWakeSoon(1200L)
         }
 
@@ -634,9 +637,13 @@ class AssistantForegroundService : Service() {
         listener?.onTranscript(speech)
         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
         listener?.onStateChanged(BrainState.THINKING)
+        rememberTurn("User", speech)
+        com.jarvis.assistant.util.JarvisLog.d("FLOW", "user='$speech'")
 
         scope.launch {
             val (resultText, fromCloud) = processSpeech(speech)
+            rememberTurn("Jarvis", resultText)
+            com.jarvis.assistant.util.JarvisLog.d("FLOW", "reply cloud=$fromCloud len=${resultText.length}")
 
             listener?.onStateChanged(BrainState.SPEAKING)
             listener?.onResponse(resultText, fromCloud)
@@ -687,6 +694,24 @@ class AssistantForegroundService : Service() {
      * offline brain → Gemini cloud fallback.
      */
     
+    private val recentTurns = ArrayDeque<String>(20)
+
+    private fun rememberTurn(role: String, text: String) {
+        val clean = text.replace("\\s+".toRegex(), " ").trim()
+        if (clean.isBlank()) return
+        val clipped = if (clean.length > 220) clean.take(220) + "..." else clean
+        synchronized(recentTurns) {
+            recentTurns.addLast("$role: $clipped")
+            while (recentTurns.size > 12) recentTurns.removeFirst()
+        }
+    }
+
+    private fun recentTurnsBlock(): String {
+        val lines = synchronized(recentTurns) { recentTurns.toList() }
+        if (lines.isEmpty()) return "No recent conversation turns."
+        return lines.joinToString("\n")
+    }
+
     /** MCU-style context: long-term memory + current utterance for smarter cloud replies. */
     private fun buildJarvisContext(currentSpeech: String): String {
         val mem = PersistentMemory(this).buildMemoryContext(
@@ -715,11 +740,14 @@ class AssistantForegroundService : Service() {
             append(mem)
             append(notifCtx)
             append(learnCtx)
+            append("\n\nRECENT CONVERSATION (latest last):\n")
+            append(recentTurnsBlock())
             append("\n\nCurrent user utterance: ")
             append(currentSpeech)
             append("\nRespond as Jarvis: friendly, warm, caring, natural spoken language. " +
                 "DEFAULT LANGUAGE IS HINDI — mirror the user's language (Marathi -> Marathi, " +
-                "English -> English, Hinglish -> Hinglish). No 'sir'. No urgency.")
+                "English -> English, Hinglish -> Hinglish). No 'sir'. No urgency. " +
+                "Keep replies short and speakable unless user asked for detail.")
         }
     }
 

@@ -97,12 +97,49 @@ class TextToSpeechHelper(context: Context) {
         }
     }
 
-    private suspend fun speakAwaitInternal(text: String) {
-        val cleaned = text
+    private fun cleanForSpeech(text: String): String {
+        var t = text
+            .replace("```[\\s\\S]*?```".toRegex(), " code block ")
+            .replace("`([^`]+)`".toRegex(), "$1")
+            .replace("https?://\\S+".toRegex(), " link ")
+            .replace("[*_#>|~\\[\\]()]".toRegex(), " ")
+            .replace("::", " ")
             .replace("...", ", ")
             .replace(" — ", ", ")
             .replace(" – ", ", ")
+            .replace("\\s+".toRegex(), " ")
             .trim()
+        if (t.length > 500) t = t.take(500).trimEnd() + "..."
+        return t
+    }
+
+    private fun splitForSpeech(text: String): List<String> {
+        val normalized = text.replace("\\s+".toRegex(), " ").trim()
+        if (normalized.length <= 180) return listOf(normalized)
+        val parts = normalized
+            .split(Regex("(?<=[.!?।])\\s+"))
+            .flatMap { p ->
+                if (p.length <= 180) listOf(p)
+                else p.split(Regex(",\\s+|:\\s+")).filter { it.isNotBlank() }
+            }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (parts.isEmpty()) return listOf(normalized.take(500))
+        val out = mutableListOf<String>()
+        var buf = ""
+        for (p in parts) {
+            val next = if (buf.isBlank()) p else "$buf $p"
+            if (next.length <= 220) buf = next else {
+                if (buf.isNotBlank()) out += buf
+                buf = p
+            }
+        }
+        if (buf.isNotBlank()) out += buf
+        return out.take(4)
+    }
+
+    private suspend fun speakAwaitInternal(text: String) {
+        val cleaned = cleanForSpeech(text)
         if (cleaned.isEmpty()) return
 
         val hunterEnabled = settings.getHunterTtsEnabled()
@@ -125,13 +162,22 @@ class TextToSpeechHelper(context: Context) {
         //    instant (no network), warm Hindi, awaited until playback drains.
         //    Falls through when model files are missing or synthesis fails.
         if (hunterEnabled && pocket.isReady) {
-            val ok = try {
-                pocket.speakAwait(cleaned)
-            } catch (e: Exception) {
-                Log.w(TAG, "Hunter TTS error: ${e.message}")
-                false
+            val chunks = if (settings.getBargeIn()) listOf(cleaned) else splitForSpeech(cleaned)
+            var allOk = true
+            for ((i, chunk) in chunks.withIndex()) {
+                val ok = try {
+                    pocket.speakAwait(chunk)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Hunter TTS error: ${e.message}")
+                    false
+                }
+                if (!ok) {
+                    allOk = false
+                    break
+                }
+                if (i < chunks.lastIndex) kotlinx.coroutines.delay(80)
             }
-            if (ok) {
+            if (allOk) {
                 bargeIn.stop()
                 Log.i(TAG, "Spoke via Hunter TTS (on-device Hindi)")
                 return

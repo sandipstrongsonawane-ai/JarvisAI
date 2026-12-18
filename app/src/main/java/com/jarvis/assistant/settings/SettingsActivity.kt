@@ -328,6 +328,23 @@ class SettingsActivity : AppCompatActivity() {
         })
 
         root.addView(sectionCard {
+            addView(sectionTitle("Debug Logs (no ADB)"))
+            addView(bodyText("Agar voice/response issue ho, ye log copy karke bhejo. Isme secrets store nahi hote."))
+            addView(hudButton("SHOW DEBUG LOGS") {
+                val logs = com.jarvis.assistant.util.JarvisLog.dump(80)
+                android.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Jarvis Debug Logs")
+                    .setMessage(logs)
+                    .setPositiveButton("CLOSE", null)
+                    .setNeutralButton("CLEAR") { _, _ ->
+                        com.jarvis.assistant.util.JarvisLog.clear()
+                        toast("Logs cleared")
+                    }
+                    .show()
+            })
+        })
+
+        root.addView(sectionCard {
             addView(sectionTitle("Your Name"))
             val nameInput = hudEditText(settings.getUserName())
             addView(nameInput)
