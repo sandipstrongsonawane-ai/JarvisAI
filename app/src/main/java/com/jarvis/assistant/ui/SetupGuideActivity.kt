@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
@@ -89,6 +90,26 @@ class SetupGuideActivity : AppCompatActivity() {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         statusBox.addView(card("Microphone", if (mic) "✅ Mil gaya" else "❌ Zaroori — tumhari awaaz sunne ke liye", if (mic) null else "Allow mic") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 101)
+        })
+
+        val allFiles = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        statusBox.addView(card(
+            "Storage (Hunter voice + Vosk models)",
+            if (allFiles) "✅ Mil gaya" else "❌ Zaroori — Download/pocket-tts aur Download/vosk-hi padhne ke liye",
+            if (allFiles) null else "Allow all files"
+        ) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Exception) {
+                try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {
+                    toast("Storage settings nahi khuli")
+                }
+            }
         })
 
         val sms = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED

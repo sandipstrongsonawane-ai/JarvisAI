@@ -13,7 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * "Hunter" on-device Hindi voice — the PocketTTS engine extracted from the Maya app
@@ -44,7 +43,10 @@ class PocketTtsEngine private constructor(private val app: Context) {
         private set
 
     private var engineId: Long = 0L
-    private val initStarted = AtomicBoolean(false)
+    @Volatile
+    private var initInProgress = false
+    @Volatile
+    private var lastAttemptMs = 0L
     private val speakMutex = Mutex()
 
     @Volatile
@@ -94,13 +96,38 @@ class PocketTtsEngine private constructor(private val app: Context) {
             File(Environment.getExternalStorageDirectory(), "pocket-tts")
         )
         for (dir in candidates) {
-            if (dir.isDirectory && REQUIRED_FILES.all { File(dir, it).exists() }) return dir
+            if (dir.isDirectory && dir.canRead() && REQUIRED_FILES.all { File(dir, it).exists() }) return dir
         }
         return null
     }
 
-    private fun startInit() {
-        if (!initStarted.compareAndSet(false, true)) return
+    /** True when the required model folder is readable from storage. */
+    fun hasModelFiles(): Boolean = modelDir() != null
+
+    /** Human-readable status for Settings/Setup UI. */
+    fun statusText(): String {
+        if (isReady) return "Engine: READY (on-device Hindi voice active)"
+        if (initInProgress) return "Engine: loading models…"
+        val storageOk = android.os.Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+        return when {
+            !storageOk -> "Storage permission missing — 'All files access' do taaki Download/pocket-tts padha ja sake"
+            modelDir() == null -> "Model files Download/pocket-tts/ me nahi mile"
+            lastError.isNotBlank() -> "Engine error: $lastError"
+            else -> "Engine: starting…"
+        }
+    }
+
+    /** Re-attempt loading (e.g. after user granted storage access or copied model files). */
+    fun retryInit() = startInit(force = true)
+
+    private fun startInit(force: Boolean = false) {
+        synchronized(this) {
+            if (isReady || initInProgress) return
+            val now = System.currentTimeMillis()
+            if (!force && lastAttemptMs != 0L && now - lastAttemptMs < 5000L) return
+            initInProgress = true
+            lastAttemptMs = now
+        }
         Thread({
             try {
                 val loadErr = PocketTtsNative.load()
@@ -111,8 +138,8 @@ class PocketTtsEngine private constructor(private val app: Context) {
                 }
                 val dir = modelDir()
                 if (dir == null) {
-                    lastError = "model files not found (need $REQUIRED_FILES in " +
-                        "filesDir/pocket-tts or Download/pocket-tts)"
+                    lastError = "model files not found or unreadable (need $REQUIRED_FILES in " +
+                        "filesDir/pocket-tts or Download/pocket-tts + All files access)"
                     Log.w(TAG, lastError)
                     return@Thread
                 }
@@ -176,6 +203,8 @@ class PocketTtsEngine private constructor(private val app: Context) {
             } catch (e: Throwable) {
                 lastError = "init crashed: ${e.message}"
                 Log.e(TAG, lastError, e)
+            } finally {
+                initInProgress = false
             }
         }, "pockettts-init").start()
     }
@@ -186,7 +215,11 @@ class PocketTtsEngine private constructor(private val app: Context) {
      * then fall back to the next TTS engine.
      */
     suspend fun speakAwait(text: String): Boolean {
-        if (!isReady) return false
+        if (!isReady) {
+            // Retry if models became readable (e.g. user granted all-files access).
+            if (hasModelFiles()) startInit()
+            return false
+        }
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return false
         return withContext(Dispatchers.IO) {

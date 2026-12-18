@@ -10,10 +10,18 @@ Hindi model.
 |---|---|---|
 | Hindi model weights (ONNX) | [saryps-labs/pocket-tts-hindi](https://huggingface.co/saryps-labs/pocket-tts-hindi) | CC BY 4.0 |
 | Base model | [kyutai/pocket-tts](https://huggingface.co/kyutai/pocket-tts) | MIT (code) / see model card |
+| Pocket TTS code | [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) | MIT |
 | Native runtime (`libpockettts_jni.so`, PocketTTS.cpp lineage) | [VolgaGerm/PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp) | MIT |
 | Tokenizer | SentencePiece | Apache 2.0 |
 | ONNX Runtime 1.20.0 | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT |
+| Emoji assets (UI) | [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji) | MIT |
+| Font — JetBrains Mono | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1 |
+| Font — Rajdhani | [itfoundry/rajdhani](https://github.com/itfoundry/rajdhani) | SIL Open Font License 1.1 |
 | Voice prompt (`voice.npy`) | HF sample `voice_02_f.wav` from the same repo, re-encoded offline (Mimi encoder + BOS-before-voice frame) | CC BY 4.0 |
+
+CC BY 4.0 license: <https://creativecommons.org/licenses/by/4.0/>
+Credits also visible in Maya's About screen: Kyutai Pocket TTS, Saryps Labs Pocket TTS Hindi,
+Microsoft Fluent UI Emoji, JetBrains Mono, Rajdhani.
 
 ## Attribution (CC BY 4.0 requirement)
 

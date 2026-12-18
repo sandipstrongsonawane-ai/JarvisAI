@@ -25,6 +25,11 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // Single ABI keeps the APK small (target device is arm64-v8a).
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+
         // Gemini / OpenWeather / Groq / Picovoice / ElevenLabs (human TTS) / Deepgram (ASR)
         // Set in local.properties OR export as env vars / GitHub Actions secrets
         buildConfigField("String", "GEMINI_API_KEY", "\"${apiKey("GEMINI_API_KEY")}\"")

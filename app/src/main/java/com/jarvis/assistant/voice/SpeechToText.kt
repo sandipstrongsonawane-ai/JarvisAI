@@ -17,6 +17,7 @@ class SpeechToText(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private var isListeningContinuously = false
     private var lastWakeMs = 0L
+    @Volatile private var voskModel: org.vosk.Model? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val wakeWords = listOf(
@@ -349,6 +350,8 @@ class SpeechToText(private val context: Context) {
         isListeningContinuously = false
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
+        try { voskModel?.close() } catch (_: Exception) {}
+        voskModel = null
     }
 
     /**
@@ -378,11 +381,15 @@ class SpeechToText(private val context: Context) {
             return
         }
         Thread({
-            var model: org.vosk.Model? = null
             var recognizer: org.vosk.Recognizer? = null
             var record: android.media.AudioRecord? = null
             try {
-                model = org.vosk.Model(modelDir.absolutePath)
+                // Reuse the loaded model across listens (loading ~79 MB each time adds seconds).
+                var model = voskModel
+                if (model == null) {
+                    model = org.vosk.Model(modelDir.absolutePath)
+                    voskModel = model
+                }
                 recognizer = org.vosk.Recognizer(model, 16000.0f)
                 val rate = 16000
                 val minBuf = android.media.AudioRecord.getMinBufferSize(
@@ -417,9 +424,17 @@ class SpeechToText(private val context: Context) {
                 while (System.currentTimeMillis() - start < maxMs) {
                     val n = record.read(chunk, 0, chunk.size)
                     if (n <= 0) continue
-                    val isFinal = recognizer.acceptWaveForm(chunk, n)
-                    val partial = parseVoskText(recognizer.result)
-                    if (partial.isNotBlank()) bestText = partial
+                    val isEndpoint = recognizer.acceptWaveForm(chunk, n)
+                    if (isEndpoint) {
+                        // Endpoint detected: `result` holds the finalized utterance
+                        // (calling `result` earlier on every chunk was wiping partials).
+                        val fin = parseVoskText(recognizer.result)
+                        if (fin.isNotBlank()) bestText = fin
+                        break
+                    } else {
+                        val partial = parseVoskText(recognizer.partialResult)
+                        if (partial.isNotBlank()) bestText = partial
+                    }
                     val rms = rms16(chunk, n)
                     if (rms > 400) {
                         speechSeen = true
@@ -427,11 +442,6 @@ class SpeechToText(private val context: Context) {
                     } else if (speechSeen) {
                         if (silenceStart == 0L) silenceStart = System.currentTimeMillis()
                         else if (System.currentTimeMillis() - silenceStart > silenceMs) break
-                    }
-                    if (isFinal) {
-                        val fin = parseVoskText(recognizer.finalResult)
-                        if (fin.isNotBlank()) bestText = fin
-                        break
                     }
                 }
                 try { record.stop() } catch (_: Exception) {}
@@ -446,7 +456,6 @@ class SpeechToText(private val context: Context) {
                 try { record?.stop() } catch (_: Exception) {}
                 try { record?.release() } catch (_: Exception) {}
                 try { recognizer?.close() } catch (_: Exception) {}
-                try { model?.close() } catch (_: Exception) {}
             }
         }, "VoskSTT").start()
     }
@@ -463,7 +472,7 @@ class SpeechToText(private val context: Context) {
         )
         for (d in candidates) {
             // a valid Vosk model dir contains an "am" (acoustic model) folder
-            if (d.isDirectory && File(d, "am").isDirectory) return d
+            if (d.isDirectory && d.canRead() && File(d, "am").isDirectory) return d
         }
         return null
     }

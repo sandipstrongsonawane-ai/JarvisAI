@@ -8,7 +8,10 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -286,13 +289,39 @@ class SettingsActivity : AppCompatActivity() {
             addView(bodyText("Maya jaisi friendly Hindi awaaz — phone par offline chalti hai, internet ke bina turant bolti hai. Model files: Download/pocket-tts/ folder me chahiye (~200 MB)."))
             val hunterStatus = bodyText(if (settings.getHunterTtsEnabled()) "Hunter voice: ENABLED" else "Hunter voice: DISABLED")
             addView(hunterStatus)
+            val pocket = com.jarvis.assistant.voice.PocketTtsEngine.shared(this@SettingsActivity)
+            val hunterEngineStatus = bodyText(pocket.statusText())
+            addView(hunterEngineStatus)
+            val storageOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+            if (!storageOk) {
+                addView(hudButton("GRANT STORAGE ACCESS (for Hunter/Vosk models)") {
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    } catch (_: Exception) {
+                        try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {}
+                    }
+                })
+            }
+            addView(hudButton("RELOAD HUNTER MODEL") {
+                pocket.retryInit()
+                hunterEngineStatus.text = pocket.statusText()
+                toast("Hunter engine reload try ho raha hai — status kuch seconds me update hoga.")
+            })
             lateinit var hunterBtn: Button
             hunterBtn = hudButton(if (settings.getHunterTtsEnabled()) "DISABLE HUNTER VOICE" else "ENABLE HUNTER VOICE") {
                 val now = !settings.getHunterTtsEnabled()
                 settings.setHunterTtsEnabled(now)
                 hunterStatus.text = if (now) "Hunter voice: ENABLED" else "Hunter voice: DISABLED"
                 hunterBtn.text = if (now) "DISABLE HUNTER VOICE" else "ENABLE HUNTER VOICE"
-                if (now) tts.speak("Namaste! Main Hunter voice me bol rahi hoon.")
+                if (now) {
+                    pocket.retryInit()
+                    tts.speak("Namaste! Main Hunter voice me bol rahi hoon.")
+                }
                 toast(if (now) "Hunter voice on." else "Hunter voice off — cloud voice use hogi.")
             }
             addView(hunterBtn)
