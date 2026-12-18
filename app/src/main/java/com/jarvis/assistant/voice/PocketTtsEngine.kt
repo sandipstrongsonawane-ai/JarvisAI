@@ -249,43 +249,64 @@ class PocketTtsEngine private constructor(private val app: Context) {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
+        val bufferBytes = maxOf(minBuf * 4, SAMPLE_RATE * 2 * 2) // >= 2s (16-bit mono)
         val track = try {
-            AudioTrack(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build(),
-                maxOf(minBuf, SAMPLE_RATE), // >= 1 s buffer
-                AudioTrack.MODE_STREAM,
-                0
-            )
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(bufferBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
         } catch (e: Exception) {
             Log.w(TAG, "AudioTrack create failed: ${e.message}")
             return false
         }
+        try { track.setVolume(AudioTrack.getMaxVolume()) } catch (_: Exception) {}
         activeTrack = track
 
         var bytesWritten = 0L
+        var started = false
         val sink = object : PcmSink {
             override fun onPcm(buffer: ByteArray, length: Int): Boolean {
                 if (cutRequested) return false
-                return try {
-                    val w = track.write(buffer, 0, length)
-                    if (w <= 0) false else { bytesWritten += w; true }
-                } catch (e: Exception) {
-                    Log.w(TAG, "pcm write failed: ${e.message}")
-                    false
+                var offset = 0
+                while (offset < length && !cutRequested) {
+                    try {
+                        val w = track.write(buffer, offset, length - offset)
+                        if (w > 0) {
+                            if (!started) {
+                                try { track.play() } catch (_: Exception) {}
+                                started = true
+                            }
+                            bytesWritten += w
+                            offset += w
+                        } else if (w == 0) {
+                            Thread.sleep(10)
+                        } else {
+                            Log.w(TAG, "pcm write error: $w")
+                            return false
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "pcm write failed: ${e.message}")
+                        return false
+                    }
                 }
+                return !cutRequested
             }
         }
 
         return try {
-            track.play()
             val result = PocketTtsNative.nativeSpeak(id, text.toByteArray(Charsets.UTF_8), sink)
             // Wait for the buffered tail to drain so the mic never opens mid-word.
             val frames = bytesWritten / 2
@@ -297,6 +318,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
             ) {
                 Thread.sleep(40)
             }
+            com.jarvis.assistant.util.JarvisLog.d("TTS", "Hunter done result=$result bytes=$bytesWritten ms~$expectedMs")
             when {
                 result == PocketTtsNative.SPOKEN -> true
                 result == PocketTtsNative.CUT -> true
