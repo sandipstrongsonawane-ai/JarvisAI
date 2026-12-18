@@ -262,7 +262,11 @@ class PocketTtsEngine private constructor(private val app: Context) {
                 if (cutRequested) return false
                 return try {
                     val w = track.write(buffer, 0, length)
-                    if (w <= 0) false else { bytesWritten += w; true }
+                    if (w <= 0) false else {
+                        bytesWritten += w
+                        Aec3Bridge.onPlaybackPcm(buffer, w)
+                        true
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "pcm write failed: ${e.message}")
                     false
@@ -272,6 +276,8 @@ class PocketTtsEngine private constructor(private val app: Context) {
 
         return try {
             track.play()
+            // Feed the played PCM (24 kHz) as the echo reference for AEC3 barge-in.
+            Aec3Bridge.startUtterance(track)
             val result = PocketTtsNative.nativeSpeak(id, text.toByteArray(Charsets.UTF_8), sink)
             // Wait for the buffered tail to drain so the mic never opens mid-word.
             val frames = bytesWritten / 2
@@ -292,6 +298,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
             Log.w(TAG, "speak failed: ${e.message}")
             false
         } finally {
+            Aec3Bridge.endUtterance()
             activeTrack = null
             try { track.stop() } catch (_: Exception) {}
             try { track.release() } catch (_: Exception) {}

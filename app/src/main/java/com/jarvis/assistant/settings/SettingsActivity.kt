@@ -779,6 +779,14 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
 
+        root.addView(sectionCard {
+            addView(sectionTitle("Open Source Credits"))
+            addView(bodyText("Jarvis jis open-source software par chalta hai — Hunter/PocketTTS, WebRTC AEC3, SentencePiece, Vosk, Nunito aur baaki ke credits, licenses aur source links."))
+            addView(hudButton("OPEN SOURCE CREDITS", iconRes = R.drawable.ic_feedback) {
+                startActivity(Intent(this@SettingsActivity, com.jarvis.assistant.ui.CreditsActivity::class.java))
+            })
+        })
+
         root.addView(hudButton("CLOSE", iconRes = R.drawable.ic_back) { finish() }.apply {
             val lp = layoutParams as LinearLayout.LayoutParams
             lp.topMargin = 48

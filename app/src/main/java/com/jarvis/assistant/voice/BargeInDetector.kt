@@ -12,14 +12,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Maya-style barge-in (open equivalent of her barhopper VAD).
+ * Maya-style barge-in.
  *
  * Listens on a VOICE_COMMUNICATION AudioRecord source (device echo cancellation
- * on most phones) while Jarvis is speaking. If the user talks over Jarvis —
- * sustained speech energy above threshold for SUSTAIN_MS — the callback fires
- * so the caller can stop TTS and open the command mic.
- *
- * Pure Android APIs only; no proprietary libraries.
+ * on most phones) while Jarvis is speaking. When Hunter/PocketTTS is playing,
+ * capture frames also pass through WebRTC AEC3 via [Aec3Bridge] so Jarvis's own
+ * voice doesn't self-trigger; if AEC3 is unavailable we fall back to raw RMS.
+ * If the user talks over Jarvis — sustained speech energy above threshold for
+ * SUSTAIN_MS — the callback fires so the caller can stop TTS and open the mic.
  */
 class BargeInDetector(private val context: Context) {
 
@@ -75,16 +75,19 @@ class BargeInDetector(private val context: Context) {
                 Log.w(TAG, "BargeIn: AudioRecord not initialized")
                 return
             }
-            val samples = ShortArray(320) // 20 ms frames
+            val samples = ShortArray(160) // 10 ms frames (AEC3 native frame size)
+            val clean = ShortArray(160)
             record.startRecording()
             var sustainedFrames = 0
-            val sustainNeeded = SUSTAIN_MS / 20
+            val sustainNeeded = SUSTAIN_MS / 10
             while (running.get() && !Thread.currentThread().isInterrupted) {
                 val read = record.read(samples, 0, samples.size)
                 if (read <= 0) continue
+                val useClean = read == samples.size && Aec3Bridge.processCapture(samples, clean)
+                val frame = if (useClean) clean else samples
                 var sum = 0.0
                 for (i in 0 until read) {
-                    val s = samples[i].toDouble()
+                    val s = frame[i].toDouble()
                     sum += s * s
                 }
                 val rms = sqrt(sum / read)
@@ -112,6 +115,6 @@ class BargeInDetector(private val context: Context) {
 
     companion object {
         private const val TAG = "BargeIn"
-        private const val SUSTAIN_MS = 150  // Faster detection
+        private const val SUSTAIN_MS = 150  // ~15 frames of 10 ms
     }
 }
