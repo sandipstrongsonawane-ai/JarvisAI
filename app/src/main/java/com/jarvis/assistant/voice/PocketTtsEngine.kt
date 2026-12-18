@@ -211,32 +211,22 @@ class PocketTtsEngine private constructor(private val app: Context) {
     }
 
     /**
-     * Wait up to [timeoutMs] for the initial model load to finish. Returns true when
-     * ready. Returns immediately when there is nothing to load (no model files) or
-     * when a previous load attempt already failed (so failed engines don't add delay
-     * to every utterance).
+     * Wait up to [timeoutMs] for the initial model load to finish.
      */
     suspend fun awaitReady(timeoutMs: Long): Boolean {
         if (isReady) return true
-        if (initInProgress) {
-            // already loading — just wait below
-        } else if (hasModelFiles()) {
-            startInit()
-        } else {
-            return false
-        }
+        if (!initInProgress && hasModelFiles()) startInit()
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!isReady && initInProgress && System.currentTimeMillis() < deadline) {
-            delay(40)
+            kotlinx.coroutines.delay(40)
         }
         return isReady
     }
 
     /**
      * Synthesize + play [text], returning only when playback has drained (or failed).
-     * Returns false when the engine isn't ready or synthesis failed — callers then
-     * fall back to the next TTS engine. An intentional interruption (stop()/barge-in)
-     * is NOT a failure and returns true so callers don't start another voice.
+     * Returns false when the engine isn't ready or synthesis was cut/failed — callers
+     * then fall back to the next TTS engine.
      */
     suspend fun speakAwait(text: String): Boolean {
         if (!isReady) {
@@ -270,7 +260,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
                     .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
-                maxOf(minBuf, SAMPLE_RATE * 2), // >= 1 s buffer (PCM16 mono bytes)
+                maxOf(minBuf, SAMPLE_RATE), // >= 1 s buffer
                 AudioTrack.MODE_STREAM,
                 0
             )
@@ -280,21 +270,13 @@ class PocketTtsEngine private constructor(private val app: Context) {
         }
         activeTrack = track
 
-        val feedAec = try {
-            com.jarvis.assistant.util.SettingsManager(app).getBargeIn()
-        } catch (_: Exception) { false }
-
         var bytesWritten = 0L
         val sink = object : PcmSink {
             override fun onPcm(buffer: ByteArray, length: Int): Boolean {
                 if (cutRequested) return false
                 return try {
                     val w = track.write(buffer, 0, length)
-                    if (w <= 0) false else {
-                        bytesWritten += w
-                        if (feedAec) Aec3Bridge.onPlaybackPcm(buffer, w)
-                        true
-                    }
+                    if (w <= 0) false else { bytesWritten += w; true }
                 } catch (e: Exception) {
                     Log.w(TAG, "pcm write failed: ${e.message}")
                     false
@@ -304,9 +286,6 @@ class PocketTtsEngine private constructor(private val app: Context) {
 
         return try {
             track.play()
-            // Feed the played PCM (24 kHz) as the echo reference for AEC3 barge-in
-            // only when barge-in is actually enabled.
-            if (feedAec) Aec3Bridge.startUtterance(track)
             val result = PocketTtsNative.nativeSpeak(id, text.toByteArray(Charsets.UTF_8), sink)
             // Wait for the buffered tail to drain so the mic never opens mid-word.
             val frames = bytesWritten / 2
@@ -320,11 +299,9 @@ class PocketTtsEngine private constructor(private val app: Context) {
             }
             when {
                 result == PocketTtsNative.SPOKEN -> true
-                // Interrupted via stop()/barge-in: not an error, don't fall back.
                 result == PocketTtsNative.CUT -> true
                 else -> {
-                    Log.w(TAG, "nativeSpeak result=$result " +
-                        (PocketTtsNative.nativeLastError(id) ?: ""))
+                    Log.w(TAG, "nativeSpeak result=$result " + (PocketTtsNative.nativeLastError(id) ?: ""))
                     false
                 }
             }
@@ -332,7 +309,6 @@ class PocketTtsEngine private constructor(private val app: Context) {
             Log.w(TAG, "speak failed: ${e.message}")
             false
         } finally {
-            if (feedAec) Aec3Bridge.endUtterance()
             activeTrack = null
             try { track.stop() } catch (_: Exception) {}
             try { track.release() } catch (_: Exception) {}
