@@ -117,7 +117,7 @@ class AssistantForegroundService : Service() {
     private var lastListenCycleMs = 0L
     @Volatile private var listenCycleRunning = false
     @Volatile private var listenCycleId: Long = 0L
-    @Volatile private var voskDisabledThisSession = false
+    @Volatile private var voskDisabledUntilMs: Long = 0L
 
     interface AssistantListener {
         fun onStateChanged(state: BrainState)
@@ -560,18 +560,20 @@ class AssistantForegroundService : Service() {
                 // If setting was never enabled but model exists, still try Vosk (reliable offline).
                 val voskPrefOn = sm.getUseVoskStt()
                 val voskAvailable = stt.isVoskModelAvailable()
-                if (!triedVosk && !voskDisabledThisSession && voskAvailable && (voskPrefOn || !sm.wasVoskSttConfigured())) {
+                val voskBlocked = System.currentTimeMillis() < voskDisabledUntilMs
+                if (!triedVosk && !voskBlocked && voskAvailable && (voskPrefOn || !sm.wasVoskSttConfigured())) {
                     stt.listenOnceVosk(
                         apiKey = "",
                         onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                         onError = {
                             if (!isCurrentCycle()) return@listenOnceVosk
                             android.util.Log.w("JarvisService", "Vosk STT failed — cloud fallback")
-                            com.jarvis.assistant.util.JarvisLog.d("STT", "vosk failed, fallback cloud: ${stt.lastError}")
-                            voskDisabledThisSession = true
+                            val reason = stt.lastError.ifBlank { "unknown" }
+                            com.jarvis.assistant.util.JarvisLog.d("STT", "vosk failed: $reason")
+                            voskDisabledUntilMs = System.currentTimeMillis() + 120_000L
                             mainHandler.postDelayed({
                                 if (isCurrentCycle()) beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true, languageTag = languageTag)
-                            }, 300L)
+                            }, 400L)
                         }
                     )
                     return
@@ -715,7 +717,7 @@ class AssistantForegroundService : Service() {
                     val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
                     if (wakeOn) resumeWakeSoon(300L)
                 }
-            }, 150L)
+            }, 700L)
         }
     }
 
