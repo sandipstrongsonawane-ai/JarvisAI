@@ -32,6 +32,14 @@ class SpeechToText(private val context: Context) {
     )
 
     fun listenOnce(onResult: (String) -> Unit, onError: () -> Unit) {
+        listenOnce(onResult = onResult, onErrorCode = { _ -> onError() }, languageTag = "hi-IN")
+    }
+
+    fun listenOnce(
+        languageTag: String = "hi-IN",
+        onResult: (String) -> Unit,
+        onErrorCode: (Int) -> Unit
+    ) {
         // Full stop: clear pending continuous restarts too, otherwise a stale delayed
         // restartContinuous() runnable can steal the mic during command capture.
         isListeningContinuously = false
@@ -41,15 +49,15 @@ class SpeechToText(private val context: Context) {
         stopInternal()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             Log.e("SpeechToText", "SpeechRecognizer not available on this device")
-            mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
+            mainHandler.post { if (!captureCancelled && session == captureSession) onErrorCode(-1) }
             return
         }
         recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer?.setRecognitionListener(simpleListener(
             onResult = { if (!captureCancelled && session == captureSession) onResult(it) },
-            onError = { if (!captureCancelled && session == captureSession) onError() }
+            onError = { code -> if (!captureCancelled && session == captureSession) onErrorCode(code) }
         ))
-        recognizer?.startListening(buildIntent(forWakeWord = false))
+        recognizer?.startListening(buildIntent(forWakeWord = false, languageTag = languageTag))
     }
 
     /**
@@ -326,12 +334,15 @@ class SpeechToText(private val context: Context) {
         recognizer = null
     }
 
-    private fun simpleListener(onResult: (String) -> Unit, onError: () -> Unit) =
+    private fun simpleListener(onResult: (String) -> Unit, onError: (Int) -> Unit) =
         object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 onResult(bestTranscript(results))
             }
-            override fun onError(error: Int) = onError()
+            override fun onError(error: Int) {
+                Log.w("SpeechToText", "one-shot STT error=$error")
+                onError(error)
+            }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -357,7 +368,7 @@ class SpeechToText(private val context: Context) {
         } ?: matches.first()
     }
 
-    private fun buildIntent(forWakeWord: Boolean) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    private fun buildIntent(forWakeWord: Boolean, languageTag: String = "hi-IN") = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
@@ -370,8 +381,8 @@ class SpeechToText(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 300L)
         } else {
             // Command capture: Hindi-first for Hinglish/Hindi users; keep windows practical.
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)

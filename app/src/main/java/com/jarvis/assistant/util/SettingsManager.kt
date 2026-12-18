@@ -145,6 +145,7 @@ class SettingsManager(context: Context) {
 
     /** On-device Vosk STT (Maya-style "ears"): offline, private, fast start. Default OFF. */
     fun getUseVoskStt(): Boolean = prefs.getBoolean("use_vosk_stt_v1", false)
+    fun wasVoskSttConfigured(): Boolean = prefs.contains("use_vosk_stt_v1")
     fun setUseVoskStt(enabled: Boolean) =
         prefs.edit().putBoolean("use_vosk_stt_v1", enabled).apply()
 

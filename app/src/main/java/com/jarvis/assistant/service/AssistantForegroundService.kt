@@ -545,7 +545,7 @@ class AssistantForegroundService : Service() {
             resumeWakeSoon(1200L)
         }
 
-        fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false, triedVosk: Boolean = false) {
+        fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false, triedVosk: Boolean = false, languageTag: String = "hi-IN") {
             if (!isCurrentCycle()) return
             try {
                 try { tts.stopBargeInOnly() } catch (_: Exception) {}
@@ -555,16 +555,19 @@ class AssistantForegroundService : Service() {
                 val sm = SettingsManager(this)
                 val deepgramKey = sm.getDeepgramApiKey().trim()
 
-                // Maya-style on-device "ears": Vosk offline STT first when enabled +
-                // model present. Falls through to cloud (Deepgram -> Google) on error/empty.
-                if (!triedVosk && sm.getUseVoskStt() && stt.isVoskModelAvailable()) {
+                // Maya-style on-device "ears": Vosk offline STT first when model present.
+                // If setting was never enabled but model exists, still try Vosk (reliable offline).
+                val voskPrefOn = sm.getUseVoskStt()
+                val voskAvailable = stt.isVoskModelAvailable()
+                if (!triedVosk && voskAvailable && (voskPrefOn || !sm.wasVoskSttConfigured())) {
                     stt.listenOnceVosk(
                         apiKey = "",
                         onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                         onError = {
                             if (!isCurrentCycle()) return@listenOnceVosk
                             android.util.Log.w("JarvisService", "Vosk STT failed — cloud fallback")
-                            beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true)
+                            com.jarvis.assistant.util.JarvisLog.d("STT", "vosk failed, fallback cloud")
+                            beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true, languageTag = languageTag)
                         }
                     )
                     return
@@ -578,21 +581,25 @@ class AssistantForegroundService : Service() {
                         onError = { err ->
                             if (!isCurrentCycle()) return@listenOnceDeepgram
                             android.util.Log.w("JarvisService", "Deepgram STT failed ($err) — Google fallback")
-                            beginStt(retry = retry, fallbackToGoogle = true, triedVosk = triedVosk)
+                            com.jarvis.assistant.util.JarvisLog.d("STT", "deepgram failed: $err")
+                            beginStt(retry = retry, fallbackToGoogle = true, triedVosk = triedVosk, languageTag = languageTag)
                         }
                     )
                     return
                 }
 
                 stt.listenOnce(
+                    languageTag = languageTag,
                     onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
-                    onError = {
+                    onErrorCode = { code ->
                         if (!isCurrentCycle()) return@listenOnce
-                        // One automatic retry (speech timeout / no-match is common)
+                        android.util.Log.w("JarvisService", "STT error code=$code lang=$languageTag retry=$retry")
+                        com.jarvis.assistant.util.JarvisLog.d("STT", "google err=$code lang=$languageTag retry=$retry")
+                        // Retry once; on retry also switch hi-IN <-> en-IN for Hinglish devices.
                         if (!retry) {
-                            android.util.Log.w("JarvisService", "STT error — retry once")
+                            val nextLang = if (languageTag == "hi-IN") "en-IN" else "hi-IN"
                             mainHandler.postDelayed({
-                                if (isCurrentCycle()) beginStt(retry = true, fallbackToGoogle = fallbackToGoogle, triedVosk = true)
+                                if (isCurrentCycle()) beginStt(retry = true, fallbackToGoogle = fallbackToGoogle, triedVosk = true, languageTag = nextLang)
                             }, 450L)
                         } else {
                             handleSttErrorFinal()
@@ -603,6 +610,7 @@ class AssistantForegroundService : Service() {
                 if (cycleId != listenCycleId) return
                 listenCycleRunning = false
                 android.util.Log.e("JarvisService", "listenOnce failed: ${e.message}")
+                com.jarvis.assistant.util.JarvisLog.d("STT", "listenOnce exception: ${e.message ?: "unknown"}")
                 listener?.onStateChanged(BrainState.IDLE)
                 resumeWakeSoon(1200L)
             }
