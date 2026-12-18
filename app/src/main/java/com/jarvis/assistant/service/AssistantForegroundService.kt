@@ -24,6 +24,7 @@ import com.jarvis.assistant.util.NetworkStatusManager
 import com.jarvis.assistant.util.WeatherClient
 import com.jarvis.assistant.util.PersistentMemory
 import com.jarvis.assistant.util.SettingsManager
+import java.util.Locale
 import com.jarvis.assistant.voice.SpeechToText
 import com.jarvis.assistant.voice.TextToSpeechHelper
 import kotlinx.coroutines.CoroutineScope
@@ -114,7 +115,8 @@ class AssistantForegroundService : Service() {
 
     var listener: AssistantListener? = null
     private var lastListenCycleMs = 0L
-    private var listenCycleRunning = false
+    @Volatile private var listenCycleRunning = false
+    @Volatile private var listenCycleId: Long = 0L
 
     interface AssistantListener {
         fun onStateChanged(state: BrainState)
@@ -144,14 +146,14 @@ class AssistantForegroundService : Service() {
         try { clapDetector.stop() } catch (_: Exception) {}
         tts = TextToSpeechHelper(this)
         // Maya-style barge-in: talking over Jarvis interrupts the reply and opens the mic.
-        if (com.jarvis.assistant.util.SettingsManager(this).getBargeIn()) {
-            tts.onBargeIn = {
-                android.util.Log.i("JarvisService", "Barge-in — reply interrupted, listening")
-                mainHandler.post {
-                    try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
-                    listener?.onStateChanged(BrainState.LISTENING)
-                    startListeningCycle()
-                }
+        tts.onBargeIn = bargeIn@{
+            if (!com.jarvis.assistant.util.SettingsManager(this).getBargeIn()) return@bargeIn
+            android.util.Log.i("JarvisService", "Barge-in — reply interrupted, listening")
+            mainHandler.post {
+                if (listenCycleRunning) return@post
+                try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
+                listener?.onStateChanged(BrainState.LISTENING)
+                startListeningCycle()
             }
         }
         callAnnouncer = com.jarvis.assistant.util.IncomingCallAnnouncer(this) { tts }
@@ -227,18 +229,30 @@ class AssistantForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
         startForeground(NOTIF_ID, buildNotification("J.A.R.V.I.S. online — tap Listen or say Hey Jarvis"))
-        // Never auto-start continuous mic. Only arm wake when user explicitly enabled it.
+        val action = intent?.action
+        when (action) {
+            com.jarvis.assistant.widget.JarvisWidgetActionReceiver.ACTION_START_LISTENING -> {
+                // Explicit mic request: do not start wake race; just open command listen.
+                startListeningCycle()
+                return START_STICKY
+            }
+            ACTION_ONBOARD_START -> {
+                scope.launch { startOnboarding() }
+                return START_STICKY
+            }
+        }
+
+        // Normal service (re)start: never kill an active command capture.
+        if (listenCycleRunning) {
+            android.util.Log.i("JarvisService", "onStartCommand: listen cycle active, skipping mic reset")
+            return START_STICKY
+        }
+
         releaseAllMics()
         if (sm.getWakeWordEnabled() && sm.getBackgroundListen()) {
             startWakeWordListening()
         } else {
             android.util.Log.i("JarvisService", "Wake listening disabled (no auto mic).")
-        }
-        val action = intent?.action
-        if (action == com.jarvis.assistant.widget.JarvisWidgetActionReceiver.ACTION_START_LISTENING) {
-            startListeningCycle()
-        } else if (action == ACTION_ONBOARD_START) {
-            scope.launch { startOnboarding() }
         }
         return START_STICKY
     }
@@ -248,6 +262,7 @@ class AssistantForegroundService : Service() {
     private fun releaseAllMics() {
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
+        try { stt.cancelCapture() } catch (_: Exception) {}
         try { stt.stopContinuous() } catch (_: Exception) {}
         try { clapDetector.stop() } catch (_: Exception) {}
     }
@@ -256,20 +271,29 @@ class AssistantForegroundService : Service() {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
         if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen()) {
             android.util.Log.i("JarvisService", "Wake off in settings")
-            releaseAllMics()
+            if (!listenCycleRunning) releaseAllMics()
             return
         }
-        listenCycleRunning = false
+        if (listenCycleRunning) {
+            android.util.Log.i("JarvisService", "Wake start skipped: command listen active")
+            return
+        }
         releaseAllMics()
         // Async gap so AudioRecord frees up — no Thread.sleep on main thread (ANR risk).
         mainHandler.postDelayed({
+            if (listenCycleRunning) {
+                android.util.Log.i("JarvisService", "Delayed wake arm skipped: command listen active")
+                return@postDelayed
+            }
+            val sm2 = com.jarvis.assistant.util.SettingsManager(this)
+            if (!sm2.getWakeWordEnabled() || !sm2.getBackgroundListen() || sm2.getAsleep()) return@postDelayed
             // Maya-style on-device cascade: Porcupine (if key) -> OpenWakeWord (onnx, no key)
             // -> STT continuous fallback (beep-prone, battery heavy — last resort).
             if (startPorcupineWake()) return@postDelayed
             if (startOpenWakeWordWake()) return@postDelayed
             android.util.Log.w("JarvisService", "On-device wake unavailable — STT continuous wake — say Hey Jarvis")
             startSttWakeFallback()
-        }, 200L)
+        }, 350L)
     }
 
     /** Picovoice Porcupine wake ("Jarvis") — only when PICOVOICE_ACCESS_KEY is set. */
@@ -278,6 +302,7 @@ class AssistantForegroundService : Service() {
         return try {
             porcupine.start(onWake = {
                 mainHandler.post {
+                    if (listenCycleRunning) return@post
                     releaseAllMics()
                     startListeningCycle()
                 }
@@ -296,6 +321,7 @@ class AssistantForegroundService : Service() {
         return try {
             val started = engine.start(onWake = {
                 mainHandler.post {
+                    if (listenCycleRunning) return@post
                     releaseAllMics()
                     startListeningCycle()
                 }
@@ -310,15 +336,16 @@ class AssistantForegroundService : Service() {
 
     private fun startSttWakeFallback() {
         val sm = com.jarvis.assistant.util.SettingsManager(this)
-        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen()) {
+        if (!sm.getWakeWordEnabled() || !sm.getBackgroundListen() || sm.getAsleep() || listenCycleRunning) {
             android.util.Log.i("JarvisService", "Background/STT wake off — no continuous mic")
-            releaseAllMics()
+            if (!listenCycleRunning) releaseAllMics()
             return
         }
         android.util.Log.i("JarvisService", "STT continuous wake (Hey Jarvis)")
         try {
             stt.listenContinuous { trailing ->
                 mainHandler.post {
+                    if (listenCycleRunning) return@post
                     // stop continuous wake recognizer before command mic/session takes over
                     releaseAllMics()
                     if (trailing.isNotBlank()) {
@@ -332,7 +359,7 @@ class AssistantForegroundService : Service() {
             }
         } catch (e: Exception) {
             android.util.Log.e("JarvisService", "STT wake failed: ${e.message}")
-            releaseAllMics()
+            if (!listenCycleRunning) releaseAllMics()
         }
     }
 
@@ -351,10 +378,12 @@ class AssistantForegroundService : Service() {
 
 
     private fun forceReleaseCommandMic() {
+        listenCycleRunning = false
+        listenCycleId += 1L
+        try { stt.cancelCapture() } catch (_: Exception) {}
         try { stt.stopContinuous() } catch (_: Exception) {}
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
-        listenCycleRunning = false
         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
     }
 
@@ -431,14 +460,17 @@ class AssistantForegroundService : Service() {
             android.util.Log.d("JarvisService", "listen cycle busy")
             return
         }
+        // Invalidate any in-flight STT/capture from previous cycle.
+        listenCycleId += 1L
+        val cycleId = listenCycleId
         lastListenCycleMs = now
         listenCycleRunning = true
 
         // Hold wake engines OFF for entire command window
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
+        try { stt.cancelCapture() } catch (_: Exception) {}
         try { stt.stopContinuous() } catch (_: Exception) {}
-        // Note: do not removeCallbacksAndMessages(null) — that kills proactive timers.
 
         try { com.jarvis.assistant.ui.HudController.listening() } catch (_: Exception) {}
         try { com.jarvis.assistant.ui.ActivationEdgeOverlay.show(this) } catch (_: Exception) {}
@@ -447,13 +479,11 @@ class AssistantForegroundService : Service() {
             android.widget.Toast.makeText(this, "Listening…", android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {}
 
-        try { openWake?.stop() } catch (_: Exception) {}
-        try { porcupine.stop() } catch (_: Exception) {}
-
         // Safety timeout (longer session, matches Deepgram capture + network)
         mainHandler.postDelayed({
-            if (listenCycleRunning && System.currentTimeMillis() - lastListenCycleMs >= 60000L) {
+            if (listenCycleRunning && cycleId == listenCycleId && System.currentTimeMillis() - lastListenCycleMs >= 60000L) {
                 listenCycleRunning = false
+                try { stt.cancelCapture() } catch (_: Exception) {}
                 try { stt.stopContinuous() } catch (_: Exception) {}
                 try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                 try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
@@ -463,29 +493,32 @@ class AssistantForegroundService : Service() {
             }
         }, 60000L)
 
+        fun isCurrentCycle(): Boolean = listenCycleRunning && cycleId == listenCycleId
+
         fun handleSttSpeech(speech: String) {
+            if (!isCurrentCycle()) {
+                android.util.Log.i("JarvisService", "Ignoring stale STT result: [$speech]")
+                return
+            }
             listenCycleRunning = false
             try { stt.stopContinuous() } catch (_: Exception) {}
             val s = speech.trim()
             val echo = s.equals("yes sir", true) ||
                 s.equals("yes ma'am", true) ||
                 s.equals("yes mam", true) ||
-                s.equals("yes", true) ||
                 s.equals("listening", true)
-            android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo")
+            android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo cycle=$cycleId")
             // Stop-word detection: if user says "chup" or similar, stop TTS and close mic
             val stopWords = mutableSetOf("chup", "bas", "ruk", "ruko", "stop", "quiet", "chup jao")
-            if (s.isNotBlank() && !echo && stopWords.contains(s.toLowerCase())) {
+            if (s.isNotBlank() && !echo && stopWords.contains(s.lowercase(Locale.getDefault()))) {
                 android.util.Log.i("JarvisService", "Stop word detected: $s — stopping TTS and closing mic")
                 try { tts.stop() } catch (_: Exception) {}
                 releaseAllMics()
-                listener?.onStateChanged(BrainState.IDLE)
                 try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                 try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                 listener?.onStateChanged(BrainState.IDLE)
-                android.util.Log.i("JarvisService", "Mic closed due to stop word")
                 resumeWakeSoon(1200L)
-                return@handleSttSpeech
+                return
             }
             if (s.isNotBlank() && !echo) {
                 handleUserSpeech(s)
@@ -498,16 +531,18 @@ class AssistantForegroundService : Service() {
         }
 
         fun handleSttErrorFinal() {
+            if (cycleId != listenCycleId) return
             listenCycleRunning = false
             try { stt.stopContinuous() } catch (_: Exception) {}
             try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
             try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
             listener?.onStateChanged(BrainState.IDLE)
-            android.util.Log.w("JarvisService", "STT onError final")
+            android.util.Log.w("JarvisService", "STT onError final cycle=$cycleId")
             resumeWakeSoon(1200L)
         }
 
         fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false, triedVosk: Boolean = false) {
+            if (!isCurrentCycle()) return
             try {
                 try { openWake?.stop() } catch (_: Exception) {}
                 try { porcupine.stop() } catch (_: Exception) {}
@@ -520,8 +555,9 @@ class AssistantForegroundService : Service() {
                 if (!triedVosk && sm.getUseVoskStt() && stt.isVoskModelAvailable()) {
                     stt.listenOnceVosk(
                         apiKey = "",
-                        onResult = { speech -> handleSttSpeech(speech) },
+                        onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                         onError = {
+                            if (!isCurrentCycle()) return@listenOnceVosk
                             android.util.Log.w("JarvisService", "Vosk STT failed — cloud fallback")
                             beginStt(retry = retry, fallbackToGoogle = fallbackToGoogle, triedVosk = true)
                         }
@@ -533,8 +569,9 @@ class AssistantForegroundService : Service() {
                     // Deepgram cloud ASR — better Hinglish accuracy; falls back to Google STT on error.
                     stt.listenOnceDeepgram(
                         apiKey = deepgramKey,
-                        onResult = { speech -> handleSttSpeech(speech) },
+                        onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                         onError = { err ->
+                            if (!isCurrentCycle()) return@listenOnceDeepgram
                             android.util.Log.w("JarvisService", "Deepgram STT failed ($err) — Google fallback")
                             beginStt(retry = retry, fallbackToGoogle = true, triedVosk = triedVosk)
                         }
@@ -543,18 +580,22 @@ class AssistantForegroundService : Service() {
                 }
 
                 stt.listenOnce(
-                    onResult = { speech -> handleSttSpeech(speech) },
+                    onResult = { speech -> if (isCurrentCycle()) handleSttSpeech(speech) },
                     onError = {
+                        if (!isCurrentCycle()) return@listenOnce
                         // One automatic retry (speech timeout / no-match is common)
-                        if (!retry && listenCycleRunning) {
+                        if (!retry) {
                             android.util.Log.w("JarvisService", "STT error — retry once")
-                            mainHandler.postDelayed({ beginStt(retry = true, fallbackToGoogle = fallbackToGoogle, triedVosk = true) }, 400L)
+                            mainHandler.postDelayed({
+                                if (isCurrentCycle()) beginStt(retry = true, fallbackToGoogle = fallbackToGoogle, triedVosk = true)
+                            }, 450L)
                         } else {
                             handleSttErrorFinal()
                         }
                     }
                 )
             } catch (e: Exception) {
+                if (cycleId != listenCycleId) return
                 listenCycleRunning = false
                 android.util.Log.e("JarvisService", "listenOnce failed: ${e.message}")
                 listener?.onStateChanged(BrainState.IDLE)
@@ -600,13 +641,25 @@ class AssistantForegroundService : Service() {
             listener?.onStateChanged(BrainState.SPEAKING)
             listener?.onResponse(resultText, fromCloud)
 
-            // A full code listing read aloud is useless and slow — speak a short line
-            // instead when the reply is a code block or unusually long, while the full
-            // text still reaches the screen via onResponse() above.
-            val speechText = if (resultText.contains("```") || resultText.length > 400) {
-                "I've displayed the full details on screen for your review."
-            } else {
-                resultText
+            // Keep voice natural: speak full short replies; for long/code replies speak
+            // a short spoken summary while full text stays on screen.
+            val speechText = when {
+                resultText.contains("```") -> {
+                    val plain = resultText
+                        .replace("```[a-zA-Z]*".toRegex(), " ")
+                        .replace("```", " ")
+                        .replace("`", "")
+                        .replace("\\s+".toRegex(), " ")
+                        .trim()
+                    val summary = plain.take(220).trim()
+                    if (summary.isBlank()) "Maine details screen par dikha di hain."
+                    else "$summary. Baaki details screen par hain."
+                }
+                resultText.length > 420 -> {
+                    val trimmed = resultText.replace("\\s+".toRegex(), " ").trim()
+                    trimmed.take(320).trimEnd() + "..."
+                }
+                else -> resultText
             }
             
             // Always speak something - with multiple fallback strategies
@@ -1230,10 +1283,17 @@ class AssistantForegroundService : Service() {
 
     private suspend fun processSpeech(speech: String): Pair<String, Boolean> {
 
-        // 🆕 Agentic mode: detect goal-oriented requests and route to agent loop
-        val lower = speech.toLowerCase()
-        val goalKeywords = listOf("plan kar", "agent mode on", "autonomous mode", "mere liye plan", "soch samajh", "kaam karo")
-        val isGoalRequest = goalKeywords.any { lower.contains(it) }
+        // Agentic mode: only explicit triggers. Normal conversation must go to the
+        // regular Gemini/offline brain; broad Hindi phrases used to hijack replies.
+        val lower = speech.lowercase(Locale.getDefault()).trim()
+        val explicitAgentTriggers = listOf(
+            "agent mode on",
+            "autonomous mode on",
+            "jarvis agent mode",
+            "agent mode chalu",
+            "autonomous mode chalu"
+        )
+        val isGoalRequest = explicitAgentTriggers.any { lower == it || lower.startsWith("$it ") || lower.contains(it) }
 
         if (isGoalRequest) {
             val agentLoop = AgentLoop(
@@ -1242,11 +1302,13 @@ class AssistantForegroundService : Service() {
                 executor,
                 com.jarvis.assistant.executor.RiskConfirmGate
             )
-            // Start agent loop and capture its output as the spoken result
-            val pairResult = agentLoop.startAgentLoopDirect(speech)
-            val status: String = pairResult.first
-            val done: Boolean = pairResult.second
-            return status to done
+            return agentLoop.startAgentLoopDirect(
+                userSpeech = speech,
+                cloudReply = { prompt -> cloudReply(prompt) },
+                offlineReply = {
+                    try { offlineBrain.handle(speech) } catch (_: Exception) { null }
+                }
+            )
         }
 
         // Multi-command: try offline first for speed; cloud multi-step only as fallback.

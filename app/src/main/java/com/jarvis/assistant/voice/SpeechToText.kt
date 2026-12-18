@@ -18,6 +18,9 @@ class SpeechToText(private val context: Context) {
     private var isListeningContinuously = false
     private var lastWakeMs = 0L
     @Volatile private var voskModel: org.vosk.Model? = null
+    @Volatile private var activeRecord: android.media.AudioRecord? = null
+    @Volatile private var captureCancelled = false
+    @Volatile private var captureSession: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val wakeWords = listOf(
@@ -32,15 +35,20 @@ class SpeechToText(private val context: Context) {
         // Full stop: clear pending continuous restarts too, otherwise a stale delayed
         // restartContinuous() runnable can steal the mic during command capture.
         isListeningContinuously = false
+        captureCancelled = false
+        val session = ++captureSession
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             Log.e("SpeechToText", "SpeechRecognizer not available on this device")
-            mainHandler.post(onError)
+            mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
             return
         }
         recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer?.setRecognitionListener(simpleListener(onResult, onError))
+        recognizer?.setRecognitionListener(simpleListener(
+            onResult = { if (!captureCancelled && session == captureSession) onResult(it) },
+            onError = { if (!captureCancelled && session == captureSession) onError() }
+        ))
         recognizer?.startListening(buildIntent(forWakeWord = false))
     }
 
@@ -56,20 +64,23 @@ class SpeechToText(private val context: Context) {
         onError: (String) -> Unit
     ) {
         isListeningContinuously = false
+        captureCancelled = false
+        val session = ++captureSession
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            mainHandler.post { onError("Microphone permission denied") }
+            mainHandler.post { if (!captureCancelled && session == captureSession) onError("Microphone permission denied") }
             return
         }
         Thread({
             try {
                 val wav = captureWav(maxMs = 8_000, silenceMs = 800)
+                if (captureCancelled || session != captureSession) return@Thread
                 if (wav == null || wav.size < 64_000) {
-                    mainHandler.post { onError("No usable audio captured") }
+                    mainHandler.post { if (!captureCancelled && session == captureSession) onError("No usable audio captured") }
                     return@Thread
                 }
                 DeepgramAsrClient().transcribe(
@@ -77,14 +88,19 @@ class SpeechToText(private val context: Context) {
                     apiKey = apiKey,
                     language = "hi", // nova-2 handles Hinglish well with hi
                     onComplete = { text ->
+                        if (captureCancelled || session != captureSession) return@transcribe
                         if (text.isNotBlank()) onResult(text)
-                        else mainHandler.post { onError("Empty transcript") }
+                        else mainHandler.post { if (!captureCancelled && session == captureSession) onError("Empty transcript") }
                     },
-                    onError = { err -> mainHandler.post { onError(err) } }
+                    onError = { err ->
+                        if (captureCancelled || session != captureSession) return@transcribe
+                        mainHandler.post { if (!captureCancelled && session == captureSession) onError(err) }
+                    }
                 )
             } catch (e: Exception) {
+                if (captureCancelled || session != captureSession) return@Thread
                 Log.e("SpeechToText", "Deepgram capture failed: ${e.message}")
-                mainHandler.post { onError(e.message ?: "capture failed") }
+                mainHandler.post { if (!captureCancelled && session == captureSession) onError(e.message ?: "capture failed") }
             }
         }, "DeepgramCapture").start()
     }
@@ -287,6 +303,20 @@ class SpeechToText(private val context: Context) {
         stopInternal()
     }
 
+    /** Cancel any active one-shot capture (Vosk/Deepgram/Google recognizer). */
+    fun cancelCapture() {
+        captureCancelled = true
+        captureSession++
+        stopInternal()
+        try {
+            activeRecord?.let {
+                try { it.stop() } catch (_: Exception) {}
+                try { it.release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+        activeRecord = null
+    }
+
     private fun stopInternal() {
         try {
             recognizer?.cancel()
@@ -332,17 +362,19 @@ class SpeechToText(private val context: Context) {
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
         if (forWakeWord) {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 300L)
         } else {
-            // Long window so reactor/command is not cut after ~2s
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000L)
+            // Command capture: Hindi-first for Hinglish/Hindi users; keep windows practical.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
         }
     }
 
@@ -366,6 +398,8 @@ class SpeechToText(private val context: Context) {
         isListeningContinuously = false
         mainHandler.removeCallbacksAndMessages(null)
         stopInternal()
+        captureCancelled = false
+        val session = ++captureSession
         if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -377,11 +411,11 @@ class SpeechToText(private val context: Context) {
         val modelDir = findVoskModelDir()
         if (modelDir == null) {
             Log.w("SpeechToText", "Vosk model not found — falling back to Google STT")
-            listenOnce(onResult, onError)
+            if (!captureCancelled && session == captureSession) listenOnce(onResult, onError)
             return
         }
         Thread({
-            var recognizer: org.vosk.Recognizer? = null
+            var voskRecognizer: org.vosk.Recognizer? = null
             var record: android.media.AudioRecord? = null
             try {
                 // Reuse the loaded model across listens (loading ~79 MB each time adds seconds).
@@ -390,7 +424,8 @@ class SpeechToText(private val context: Context) {
                     model = org.vosk.Model(modelDir.absolutePath)
                     voskModel = model
                 }
-                recognizer = org.vosk.Recognizer(model, 16000.0f)
+                if (captureCancelled) return@Thread
+                voskRecognizer = org.vosk.Recognizer(model, 16000.0f)
                 val rate = 16000
                 val minBuf = android.media.AudioRecord.getMinBufferSize(
                     rate,
@@ -398,7 +433,7 @@ class SpeechToText(private val context: Context) {
                     android.media.AudioFormat.ENCODING_PCM_16BIT
                 )
                 if (minBuf <= 0) {
-                    mainHandler.post(onError)
+                    if (!captureCancelled) mainHandler.post(onError)
                     return@Thread
                 }
                 record = android.media.AudioRecord(
@@ -408,9 +443,10 @@ class SpeechToText(private val context: Context) {
                     android.media.AudioFormat.ENCODING_PCM_16BIT,
                     maxOf(minBuf, 4096)
                 )
+                activeRecord = record
                 if (record.state != android.media.AudioRecord.STATE_INITIALIZED) {
                     Log.w("SpeechToText", "Vosk AudioRecord not initialized")
-                    mainHandler.post(onError)
+                    if (!captureCancelled) mainHandler.post(onError)
                     return@Thread
                 }
                 val chunk = ByteArray(3200) // 100 ms @ 16 kHz mono 16-bit
@@ -419,24 +455,23 @@ class SpeechToText(private val context: Context) {
                 var speechSeen = false
                 var silenceStart = 0L
                 var bestText = ""
-                val maxMs = 8_000
-                val silenceMs = 800
-                while (System.currentTimeMillis() - start < maxMs) {
+                val maxMs = 10_000
+                val silenceMs = 900
+                while (!captureCancelled && System.currentTimeMillis() - start < maxMs) {
                     val n = record.read(chunk, 0, chunk.size)
+                    if (captureCancelled) break
                     if (n <= 0) continue
-                    val isEndpoint = recognizer.acceptWaveForm(chunk, n)
+                    val isEndpoint = voskRecognizer.acceptWaveForm(chunk, n)
                     if (isEndpoint) {
-                        // Endpoint detected: `result` holds the finalized utterance
-                        // (calling `result` earlier on every chunk was wiping partials).
-                        val fin = parseVoskText(recognizer.result)
+                        val fin = parseVoskText(voskRecognizer.result)
                         if (fin.isNotBlank()) bestText = fin
                         break
                     } else {
-                        val partial = parseVoskText(recognizer.partialResult)
+                        val partial = parseVoskText(voskRecognizer.partialResult)
                         if (partial.isNotBlank()) bestText = partial
                     }
                     val rms = rms16(chunk, n)
-                    if (rms > 400) {
+                    if (rms > 350) {
                         speechSeen = true
                         silenceStart = 0L
                     } else if (speechSeen) {
@@ -445,17 +480,26 @@ class SpeechToText(private val context: Context) {
                     }
                 }
                 try { record.stop() } catch (_: Exception) {}
-                val finalText = bestText.ifBlank { parseVoskText(recognizer.finalResult) }
-                Log.i("SpeechToText", "Vosk result: [$finalText]")
-                if (finalText.isNotBlank()) mainHandler.post { onResult(finalText) }
-                else mainHandler.post(onError)
+                if (captureCancelled || session != captureSession) return@Thread
+                val finalFromEngine = parseVoskText(voskRecognizer.finalResult)
+                val finalText = when {
+                    finalFromEngine.isNotBlank() -> finalFromEngine
+                    bestText.isNotBlank() -> bestText
+                    else -> ""
+                }
+                Log.i("SpeechToText", "Vosk result: [$finalText] (partial=[$bestText], final=[$finalFromEngine])")
+                if (finalText.isNotBlank()) mainHandler.post { if (!captureCancelled && session == captureSession) onResult(finalText) }
+                else mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
             } catch (e: Exception) {
-                Log.e("SpeechToText", "Vosk STT failed: ${e.message}")
-                mainHandler.post(onError)
+                if (!captureCancelled) {
+                    Log.e("SpeechToText", "Vosk STT failed: ${e.message}")
+                    mainHandler.post(onError)
+                }
             } finally {
                 try { record?.stop() } catch (_: Exception) {}
                 try { record?.release() } catch (_: Exception) {}
-                try { recognizer?.close() } catch (_: Exception) {}
+                if (activeRecord === record) activeRecord = null
+                try { voskRecognizer?.close() } catch (_: Exception) {}
             }
         }, "VoskSTT").start()
     }

@@ -186,9 +186,14 @@ class TextToSpeechHelper(context: Context) {
         }
 
         // 4. Android system TTS — always-available last resort
-        speakAndroid(cleaned)
-        bargeIn.stop()
-        delayFor(cleaned)
+        val androidOk = speakAndroid(cleaned)
+        if (androidOk) {
+            bargeIn.stop()
+            delayFor(cleaned)
+        } else {
+            bargeIn.stop()
+            Log.w(TAG, "No TTS backend delivered speech")
+        }
     }
 
     /** Rough wait so local/ElevenLabs playback finishes before we open the mic. */
@@ -225,22 +230,27 @@ class TextToSpeechHelper(context: Context) {
         speakAndroid(cleaned)
     }
 
-    private fun speakAndroid(text: String) {
+    private fun speakAndroid(text: String): Boolean {
         val tts = androidTts
         if (tts == null || !androidReady.get()) {
-            pending = text
-            Log.w(TAG, "Android TTS not ready — queued")
-            return
+            Log.w(TAG, "Android TTS not ready")
+            return false
         }
-        try {
+        return try {
             configureAndroidVoice()
             tts.stop()
             val id = UUID.randomUUID().toString()
             val r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-            if (r == TextToSpeech.ERROR) Log.e(TAG, "Android speak ERROR")
-            else Log.i(TAG, "Spoke via Android TTS")
+            if (r == TextToSpeech.ERROR) {
+                Log.e(TAG, "Android speak ERROR")
+                false
+            } else {
+                Log.i(TAG, "Spoke via Android TTS")
+                true
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Android speak failed: ${e.message}")
+            false
         }
     }
 
