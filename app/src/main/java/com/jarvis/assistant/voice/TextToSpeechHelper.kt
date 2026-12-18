@@ -342,6 +342,10 @@ class TextToSpeechHelper(context: Context) {
         try { androidTts?.stop() } catch (_: Exception) {}
     }
 
+    fun stopBargeInOnly() {
+        try { bargeIn.stop() } catch (_: Exception) {}
+    }
+
     fun shutdown() {
         stop()
         try { scope.cancel() } catch (_: Exception) {}

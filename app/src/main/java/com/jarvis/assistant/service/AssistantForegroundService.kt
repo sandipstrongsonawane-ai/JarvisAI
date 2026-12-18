@@ -466,7 +466,8 @@ class AssistantForegroundService : Service() {
         lastListenCycleMs = now
         listenCycleRunning = true
 
-        // Hold wake engines OFF for entire command window
+        // Hold wake engines OFF for entire command window. One mic owner only.
+        try { tts.stop() } catch (_: Exception) {} // stops playback + barge-in mic
         try { openWake?.stop() } catch (_: Exception) {}
         try { porcupine.stop() } catch (_: Exception) {}
         try { stt.cancelCapture() } catch (_: Exception) {}
@@ -547,6 +548,7 @@ class AssistantForegroundService : Service() {
         fun beginStt(retry: Boolean = false, fallbackToGoogle: Boolean = false, triedVosk: Boolean = false) {
             if (!isCurrentCycle()) return
             try {
+                try { tts.stopBargeInOnly() } catch (_: Exception) {}
                 try { openWake?.stop() } catch (_: Exception) {}
                 try { porcupine.stop() } catch (_: Exception) {}
 
@@ -641,36 +643,54 @@ class AssistantForegroundService : Service() {
         com.jarvis.assistant.util.JarvisLog.d("FLOW", "user='$speech'")
 
         scope.launch {
-            val (resultText, fromCloud) = processSpeech(speech)
-            rememberTurn("Jarvis", resultText)
-            com.jarvis.assistant.util.JarvisLog.d("FLOW", "reply cloud=$fromCloud len=${resultText.length}")
+            val streamed = try {
+                tryGeminiStreamingReply(speech)
+            } catch (e: Exception) {
+                com.jarvis.assistant.util.JarvisLog.d("FLOW", "stream err=${e.message ?: "unknown"}")
+                null
+            }
+
+            val (resultText, fromCloud) = if (streamed != null) {
+                streamed
+            } else {
+                val r = processSpeech(speech)
+                rememberTurn("Jarvis", r.first)
+                com.jarvis.assistant.util.JarvisLog.d("FLOW", "reply cloud=${r.second} len=${r.first.length}")
+                r
+            }
+            if (streamed != null) {
+                rememberTurn("Jarvis", resultText)
+                com.jarvis.assistant.util.JarvisLog.d("FLOW", "streamed reply len=${resultText.length}")
+            }
 
             listener?.onStateChanged(BrainState.SPEAKING)
             listener?.onResponse(resultText, fromCloud)
 
-            // Keep voice natural: speak full short replies; for long/code replies speak
-            // a short spoken summary while full text stays on screen.
-            val speechText = when {
-                resultText.contains("```") -> {
-                    val plain = resultText
-                        .replace("```[a-zA-Z]*".toRegex(), " ")
-                        .replace("```", " ")
-                        .replace("`", "")
-                        .replace("\\s+".toRegex(), " ")
-                        .trim()
-                    val summary = plain.take(220).trim()
-                    if (summary.isBlank()) "Maine details screen par dikha di hain."
-                    else "$summary. Baaki details screen par hain."
+            if (streamed == null) {
+                // Keep voice natural: speak full short replies; for long/code replies speak
+                // a short spoken summary while full text stays on screen.
+                val speechText = when {
+                    resultText.contains("```") -> {
+                        val plain = resultText
+                            .replace("```[a-zA-Z]*".toRegex(), " ")
+                            .replace("```", " ")
+                            .replace("`", "")
+                            .replace("\\s+".toRegex(), " ")
+                            .trim()
+                        val summary = plain.take(220).trim()
+                        if (summary.isBlank()) "Maine details screen par dikha di hain."
+                        else "$summary. Baaki details screen par hain."
+                    }
+                    resultText.length > 420 -> {
+                        val trimmed = resultText.replace("\\s+".toRegex(), " ").trim()
+                        trimmed.take(320).trimEnd() + "..."
+                    }
+                    else -> resultText
                 }
-                resultText.length > 420 -> {
-                    val trimmed = resultText.replace("\\s+".toRegex(), " ").trim()
-                    trimmed.take(320).trimEnd() + "..."
-                }
-                else -> resultText
+
+                // Always speak something - with multiple fallback strategies
+                speakSafely(speechText)
             }
-            
-            // Always speak something - with multiple fallback strategies
-            speakSafely(speechText)
             listener?.onStateChanged(BrainState.IDLE)
             // Follow-up: keep mic open briefly so user can reply without "Hey Jarvis".
             mainHandler.postDelayed({
@@ -1308,6 +1328,120 @@ class AssistantForegroundService : Service() {
         return sb.toString()
     }
 
+
+    private fun extractSpeakableSentences(buffer: String): Pair<List<String>, String> {
+        val out = mutableListOf<String>()
+        var remaining = buffer
+        val re = Regex("(.+?[.!?\\n\u0964])(\\s+|$)", RegexOption.DOT_MATCHES_ALL)
+        while (true) {
+            val m = re.find(remaining) ?: break
+            val sentence = m.groupValues[1].trim()
+            val endIdx = m.range.last + 1
+            if (sentence.length >= 8) out += sentence
+            remaining = remaining.substring(endIdx)
+        }
+        if (remaining.length > 180) {
+            val cut = remaining.lastIndexOf(' ', 180).let { if (it > 60) it else 180 }
+            val chunk = remaining.substring(0, cut).trim()
+            if (chunk.isNotBlank()) out += chunk
+            remaining = remaining.substring(cut).trim()
+        }
+        return out to remaining
+    }
+
+    private suspend fun tryGeminiStreamingReply(speech: String): Pair<String, Boolean>? {
+        val sm = SettingsManager(this)
+        val geminiKey = sm.getGeminiApiKey().ifBlank { BuildConfig.GEMINI_API_KEY }
+        if (geminiKey.isBlank() || !networkStatus.isOnline()) return null
+
+        val lower = speech.lowercase(Locale.getDefault())
+        val likelyCommand = listOf(
+            "open ", "kholo", "khol ", "call ", "sms ", "message ", "whatsapp", "alarm",
+            "timer", "volume ", "brightness", "wifi", "bluetooth", "flashlight", "torch",
+            "screenshot", "photo", "video", "camera", "setting", "settings", "play ",
+            "search ", "google ", "youtube ", "navigate", "direction", "remind", "yaad",
+            "note ", "save ", "turn on", "turn off", "band karo", "chalu karo"
+        ).any { lower.contains(it) }
+        if (likelyCommand) return null
+
+        val pending = StringBuilder()
+        val pendingLock = Any()
+        val sentenceQueue = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        var looksJson: Boolean? = null
+        var jsonMode = false
+        val spokenAll = StringBuilder()
+
+        try { com.jarvis.assistant.ui.HudController.speaking() } catch (_: Exception) {}
+        listener?.onStateChanged(BrainState.SPEAKING)
+
+        val speakerJob = scope.launch {
+            while (!done.get() || sentenceQueue.isNotEmpty()) {
+                val sentence = sentenceQueue.poll()
+                if (sentence.isNullOrBlank()) {
+                    kotlinx.coroutines.delay(60)
+                    continue
+                }
+                val clean = sentence.replace("\\s+".toRegex(), " ").trim()
+                if (clean.isBlank()) continue
+                spokenAll.append(clean).append(" ")
+                speakSafely(clean)
+            }
+        }
+
+        val full = gemini.streamChat(speech, buildJarvisContext(speech)) { delta ->
+            if (jsonMode) return@streamChat
+            val snapshot = synchronized(pendingLock) {
+                pending.append(delta)
+                val trimmed = pending.toString().trimStart()
+                if (looksJson == null && trimmed.isNotEmpty()) {
+                    looksJson = trimmed.startsWith("{") || trimmed.startsWith("[")
+                }
+                if (looksJson == true) {
+                    jsonMode = true
+                    return@streamChat
+                }
+                val (sentences, rest) = extractSpeakableSentences(pending.toString())
+                if (sentences.isNotEmpty()) {
+                    pending.clear()
+                    pending.append(rest)
+                }
+                sentences
+            }
+            if (snapshot.isNotEmpty()) snapshot.forEach { sentenceQueue.offer(it) }
+        }
+
+        done.set(true)
+        speakerJob.join()
+
+        val raw = (full ?: "").trim()
+        if (raw.isBlank()) return null
+
+        if (raw.startsWith("{") || raw.startsWith("[")) {
+            val cmd = try { gemini.parseCommandJson(raw) } catch (_: Exception) { null }
+            val action = cmd?.action?.trim()?.lowercase().orEmpty()
+            val actionable = action.isNotEmpty() && action != "reply" && ActionType.fromKey(action) != ActionType.UNKNOWN
+            if (cmd != null && actionable) {
+                val spokenResult = try { executor.execute(cmd) } catch (e: Exception) { "Ye kar nahi payi." }
+                if (spokenResult.isNotBlank()) {
+                    speakSafely(spokenResult)
+                    return spokenResult to true
+                }
+            }
+            val msg = cmd?.message?.takeIf { it.isNotBlank() } ?: raw
+            speakSafely(msg)
+            return msg to true
+        }
+
+        val tail = synchronized(pendingLock) { pending.toString().trim() }
+        if (tail.isNotBlank()) {
+            speakSafely(tail)
+            spokenAll.append(tail)
+        }
+
+        val finalText = spokenAll.toString().trim().ifBlank { raw }
+        return finalText to true
+    }
 
     private suspend fun processSpeech(speech: String): Pair<String, Boolean> {
 
