@@ -505,8 +505,14 @@ class SpeechToText(private val context: Context) {
                     else -> ""
                 }
                 Log.i("SpeechToText", "Vosk result: [$finalText] (partial=[$bestText], final=[$finalFromEngine])")
-                if (finalText.isNotBlank()) mainHandler.post { if (!captureCancelled && session == captureSession) onResult(finalText) }
-                else mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
+                if (finalText.isNotBlank()) {
+                    lastError = ""
+                    mainHandler.post { if (!captureCancelled && session == captureSession) onResult(finalText) }
+                } else {
+                    lastError = "Vosk: empty transcript"
+                    com.jarvis.assistant.util.JarvisLog.d("STT", lastError)
+                    mainHandler.post { if (!captureCancelled && session == captureSession) onError() }
+                }
             } catch (e: Exception) {
                 if (!captureCancelled) {
                     lastError = "Vosk: ${e.javaClass.simpleName}: ${e.message}"
