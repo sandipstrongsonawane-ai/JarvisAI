@@ -158,10 +158,10 @@ class TextToSpeechHelper(context: Context) {
         startBargeInWindow()
 
         // Maya-style voice pipeline:
-        // 0. Hunter TTS — on-device Hindi voice (PocketTTS engine). DEFAULT:
-        //    instant (no network), warm Hindi, awaited until playback drains.
-        //    Falls through when model files are missing or synthesis fails.
-        if (hunterEnabled && pocket.isReady) {
+        // 0. Hunter TTS — on-device Hindi voice (PocketTTS engine). DEFAULT for short replies.
+        //    Long replies auto-fallback to cloud/system to avoid slow on-device render load.
+        val hunterMaxChars = 220
+        if (hunterEnabled && pocket.isReady && cleaned.length <= hunterMaxChars) {
             val chunks = if (settings.getBargeIn()) listOf(cleaned) else splitForSpeech(cleaned)
             var allOk = true
             for ((i, chunk) in chunks.withIndex()) {
@@ -183,6 +183,8 @@ class TextToSpeechHelper(context: Context) {
                 return
             }
             Log.w(TAG, "Hunter TTS failed (${pocket.lastError}) — falling back")
+        } else if (hunterEnabled && pocket.isReady) {
+            Log.i(TAG, "Hunter skipped for long reply (${cleaned.length} chars) — using clear fallback")
         }
 
         // 1. Gemini TTS STREAMING — audio chunks start playing as they arrive
