@@ -118,6 +118,8 @@ class AssistantForegroundService : Service() {
     @Volatile private var listenCycleRunning = false
     @Volatile private var listenCycleId: Long = 0L
     @Volatile private var voskDisabledUntilMs: Long = 0L
+    @Volatile private var lastTtsEndedAtMs: Long = 0L
+    @Volatile private var lastSpokenForEcho: String = ""
 
     interface AssistantListener {
         fun onStateChanged(state: BrainState)
@@ -512,6 +514,17 @@ class AssistantForegroundService : Service() {
                 s.equals("listening", true)
             android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo cycle=$cycleId")
             com.jarvis.assistant.util.JarvisLog.d("STT", "result='$s' echo=$echo cycle=$cycleId")
+            val selfEcho = !echo && s.isNotBlank() && looksLikeSelfEcho(s)
+            val justSpoke = System.currentTimeMillis() - lastTtsEndedAtMs < 1800L
+            if (selfEcho && justSpoke) {
+                android.util.Log.i("JarvisService", "Ignored self-echo STT: $s")
+                com.jarvis.assistant.util.JarvisLog.d("STT", "ignored self-echo: $s")
+                try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
+                try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
+                listener?.onStateChanged(BrainState.IDLE)
+                resumeWakeSoon(900L)
+                return
+            }
             // Stop-word detection: if user says "chup" or similar, stop TTS and close mic
             val stopWords = mutableSetOf("chup", "bas", "ruk", "ruko", "stop", "quiet", "chup jao")
             if (s.isNotBlank() && !echo && stopWords.contains(s.lowercase(Locale.getDefault()))) {
@@ -524,7 +537,7 @@ class AssistantForegroundService : Service() {
                 resumeWakeSoon(1200L)
                 return
             }
-            if (s.isNotBlank() && !echo) {
+            if (s.isNotBlank() && !echo && !selfEcho) {
                 handleUserSpeech(s)
             } else {
                 try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
@@ -625,6 +638,19 @@ class AssistantForegroundService : Service() {
         beginStt(false)
     }
 
+    private fun looksLikeSelfEcho(heard: String): Boolean {
+        val h = heard.lowercase(Locale.getDefault()).replace("[^a-z0-9\\u0900-\\u097f ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
+        if (h.length < 4) return false
+        val recent = lastSpokenForEcho.lowercase(Locale.getDefault()).replace("[^a-z0-9\\u0900-\\u097f ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
+        if (recent.isBlank()) return false
+        if (recent.contains(h) || h.contains(recent)) return true
+        val hTokens = h.split(" ").filter { it.length > 2 }.toSet()
+        val rTokens = recent.split(" ").filter { it.length > 2 }.toSet()
+        if (hTokens.isEmpty() || rTokens.isEmpty()) return false
+        val overlap = hTokens.count { it in rTokens }.toDouble() / hTokens.size.toDouble()
+        return overlap >= 0.6
+    }
+
     /**
      * Robust TTS with fallbacks so voice always speaks. SUSPENDS until playback
      * finishes, so callers don't re-open the mic / re-arm wake while Jarvis is
@@ -636,11 +662,14 @@ class AssistantForegroundService : Service() {
             return
         }
         try {
+            lastSpokenForEcho = text
             // Primary: speakAwait serializes and waits for playback to complete.
             tts.speakAwait(text)
+            lastTtsEndedAtMs = System.currentTimeMillis()
         } catch (e: Exception) {
             // Fallback 1: fire-and-forget speak if await fails.
             android.util.Log.w("JarvisService", "speakAwait failed: ${e.message}")
+            lastTtsEndedAtMs = System.currentTimeMillis()
             try {
                 tts.speak(text)
             } catch (e2: Exception) {
@@ -711,13 +740,22 @@ class AssistantForegroundService : Service() {
                 val sm = SettingsManager(this@AssistantForegroundService)
                 if (sm.getAsleep()) {
                     resumeWakeSoon(1200L)
-                } else if (sm.getAutoFollowUpListen() && !listenCycleRunning) {
-                    startListeningCycle()
-                } else {
-                    val wakeOn = sm.getWakeWordEnabled() && sm.getBackgroundListen()
-                    if (wakeOn) resumeWakeSoon(300L)
+                    return@postDelayed
                 }
-            }, 700L)
+                val sinceTts = System.currentTimeMillis() - lastTtsEndedAtMs
+                val waitMs = if (sinceTts in 0 until 1400L) 1400L - sinceTts else 0L
+                mainHandler.postDelayed({
+                    val sm2 = SettingsManager(this@AssistantForegroundService)
+                    if (sm2.getAsleep()) {
+                        resumeWakeSoon(1200L)
+                    } else if (sm2.getAutoFollowUpListen() && !listenCycleRunning) {
+                        startListeningCycle()
+                    } else {
+                        val wakeOn = sm2.getWakeWordEnabled() && sm2.getBackgroundListen()
+                        if (wakeOn) resumeWakeSoon(300L)
+                    }
+                }, waitMs)
+            }, 300L)
         }
     }
 
