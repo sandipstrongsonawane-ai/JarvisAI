@@ -1385,6 +1385,7 @@ class AssistantForegroundService : Service() {
         var looksJson: Boolean? = null
         var jsonMode = false
         val spokenAll = StringBuilder()
+        val maxSpokenChars = 360
 
         try { com.jarvis.assistant.ui.HudController.speaking() } catch (_: Exception) {}
         listener?.onStateChanged(BrainState.SPEAKING)
@@ -1396,10 +1397,16 @@ class AssistantForegroundService : Service() {
                     kotlinx.coroutines.delay(60)
                     continue
                 }
+                if (spokenAll.length >= maxSpokenChars) continue
                 val clean = sentence.replace("\\s+".toRegex(), " ").trim()
                 if (clean.isBlank()) continue
-                spokenAll.append(clean).append(" ")
-                speakSafely(clean)
+                val remaining = (maxSpokenChars - spokenAll.length).coerceAtLeast(0)
+                val toSpeak = if (clean.length <= remaining) clean else clean.take(remaining).trimEnd() + "..."
+                spokenAll.append(toSpeak).append(" ")
+                speakSafely(toSpeak)
+                if (spokenAll.length >= maxSpokenChars) {
+                    while (sentenceQueue.poll() != null) { /* drain */ }
+                }
             }
         }
 
@@ -1448,9 +1455,11 @@ class AssistantForegroundService : Service() {
         }
 
         val tail = synchronized(pendingLock) { pending.toString().trim() }
-        if (tail.isNotBlank()) {
-            speakSafely(tail)
-            spokenAll.append(tail)
+        if (tail.isNotBlank() && spokenAll.length < maxSpokenChars) {
+            val remaining = (maxSpokenChars - spokenAll.length).coerceAtLeast(0)
+            val toSpeak = if (tail.length <= remaining) tail else tail.take(remaining).trimEnd() + "..."
+            speakSafely(toSpeak)
+            spokenAll.append(toSpeak)
         }
 
         val finalText = spokenAll.toString().trim().ifBlank { raw }
