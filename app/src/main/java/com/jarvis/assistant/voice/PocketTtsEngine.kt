@@ -59,7 +59,7 @@ class PocketTtsEngine private constructor(private val app: Context) {
     companion object {
         private const val TAG = "PocketTTS"
         private const val VOICE_NAME = "jarvis"
-        private const val SAMPLE_RATE = 24000
+        private const val SAMPLE_RATE = 48000
 
         private const val FILE_TEXT = "text_conditioner.onnx"
         private const val FILE_MAIN = "flow_lm_main_int8.onnx"
