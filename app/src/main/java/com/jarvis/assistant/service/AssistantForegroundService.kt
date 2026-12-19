@@ -120,6 +120,7 @@ class AssistantForegroundService : Service() {
     @Volatile private var voskDisabledUntilMs: Long = 0L
     @Volatile private var lastTtsEndedAtMs: Long = 0L
     @Volatile private var lastSpokenForEcho: String = ""
+    @Volatile private var isSpeakingNow: Boolean = false
 
     interface AssistantListener {
         fun onStateChanged(state: BrainState)
@@ -454,10 +455,22 @@ class AssistantForegroundService : Service() {
         mainHandler.post { startListeningCycle() }
     }
 
-    fun startListeningCycle() {
+    fun startListeningCycle(fromAuto: Boolean = false) {
         // An explicit listen (wake word, mic button) also pulls Jarvis out of sleep.
         try { SettingsManager(this).setAsleep(false) } catch (_: Exception) {}
         val now = System.currentTimeMillis()
+        if (isSpeakingNow) {
+            android.util.Log.i("JarvisService", "Deferring listen cycle: TTS speaking")
+            mainHandler.postDelayed({ if (!listenCycleRunning && !isSpeakingNow) startListeningCycle(fromAuto) }, 500L)
+            return
+        }
+        val sinceTts = now - lastTtsEndedAtMs
+        val cooldownMs = if (fromAuto) 2600L else 1800L
+        if (sinceTts in 0 until cooldownMs) {
+            android.util.Log.i("JarvisService", "Deferring listen cycle: echo cooldown ${cooldownMs - sinceTts}ms auto=$fromAuto")
+            mainHandler.postDelayed({ if (!listenCycleRunning && !isSpeakingNow) startListeningCycle(fromAuto) }, cooldownMs - sinceTts)
+            return
+        }
         // Allow re-tap after 1.5s (old 8s gate blocked reactor retries)
         if (listenCycleRunning && now - lastListenCycleMs < 1500L) {
             android.util.Log.d("JarvisService", "listen cycle busy")
@@ -514,15 +527,16 @@ class AssistantForegroundService : Service() {
                 s.equals("listening", true)
             android.util.Log.i("JarvisService", "STT result: [$s] echo=$echo cycle=$cycleId")
             com.jarvis.assistant.util.JarvisLog.d("STT", "result='$s' echo=$echo cycle=$cycleId")
+
+            val justSpoke = System.currentTimeMillis() - lastTtsEndedAtMs < 4000L
             val selfEcho = !echo && s.isNotBlank() && looksLikeSelfEcho(s)
-            val justSpoke = System.currentTimeMillis() - lastTtsEndedAtMs < 1800L
-            if (selfEcho && justSpoke) {
-                android.util.Log.i("JarvisService", "Ignored self-echo STT: $s")
-                com.jarvis.assistant.util.JarvisLog.d("STT", "ignored self-echo: $s")
+            if (s.isNotBlank() && !echo && (isSpeakingNow || (selfEcho && justSpoke))) {
+                android.util.Log.i("JarvisService", "Ignored self-echo STT: $s speaking=$isSpeakingNow justSpoke=$justSpoke")
+                com.jarvis.assistant.util.JarvisLog.d("STT", "ignored self-echo speaking=$isSpeakingNow justSpoke=$justSpoke: $s")
                 try { com.jarvis.assistant.ui.HudController.idle() } catch (_: Exception) {}
                 try { com.jarvis.assistant.ui.ActivationEdgeOverlay.hide() } catch (_: Exception) {}
                 listener?.onStateChanged(BrainState.IDLE)
-                resumeWakeSoon(900L)
+                resumeWakeSoon(1200L)
                 return
             }
             // Stop-word detection: if user says "chup" or similar, stop TTS and close mic
@@ -638,17 +652,24 @@ class AssistantForegroundService : Service() {
         beginStt(false)
     }
 
+    private fun normalizeEchoText(text: String): String {
+        return text.lowercase(Locale.getDefault())
+            .replace("[^a-z0-9\\u0900-\\u097f ]".toRegex(), " ")
+            .replace("\\s+".toRegex(), " ")
+            .trim()
+    }
+
     private fun looksLikeSelfEcho(heard: String): Boolean {
-        val h = heard.lowercase(Locale.getDefault()).replace("[^a-z0-9\\u0900-\\u097f ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
-        if (h.length < 4) return false
-        val recent = lastSpokenForEcho.lowercase(Locale.getDefault()).replace("[^a-z0-9\\u0900-\\u097f ]".toRegex(), " ").replace("\\s+".toRegex(), " ").trim()
+        val h = normalizeEchoText(heard)
+        if (h.length < 3) return false
+        val recent = normalizeEchoText(lastSpokenForEcho)
         if (recent.isBlank()) return false
         if (recent.contains(h) || h.contains(recent)) return true
         val hTokens = h.split(" ").filter { it.length > 2 }.toSet()
         val rTokens = recent.split(" ").filter { it.length > 2 }.toSet()
         if (hTokens.isEmpty() || rTokens.isEmpty()) return false
         val overlap = hTokens.count { it in rTokens }.toDouble() / hTokens.size.toDouble()
-        return overlap >= 0.6
+        return overlap >= 0.45
     }
 
     /**
@@ -662,19 +683,21 @@ class AssistantForegroundService : Service() {
             return
         }
         try {
-            lastSpokenForEcho = text
+            isSpeakingNow = true
+            lastSpokenForEcho = ((lastSpokenForEcho + " " + text).trim()).takeLast(1200)
             // Primary: speakAwait serializes and waits for playback to complete.
             tts.speakAwait(text)
-            lastTtsEndedAtMs = System.currentTimeMillis()
         } catch (e: Exception) {
             // Fallback 1: fire-and-forget speak if await fails.
             android.util.Log.w("JarvisService", "speakAwait failed: ${e.message}")
-            lastTtsEndedAtMs = System.currentTimeMillis()
             try {
                 tts.speak(text)
             } catch (e2: Exception) {
                 android.util.Log.e("JarvisService", "speak fallback failed: ${e2.message}")
             }
+        } finally {
+            lastTtsEndedAtMs = System.currentTimeMillis()
+            isSpeakingNow = false
         }
     }
 
@@ -749,7 +772,7 @@ class AssistantForegroundService : Service() {
                     if (sm2.getAsleep()) {
                         resumeWakeSoon(1200L)
                     } else if (sm2.getAutoFollowUpListen() && !listenCycleRunning) {
-                        startListeningCycle()
+                        startListeningCycle(fromAuto = true)
                     } else {
                         val wakeOn = sm2.getWakeWordEnabled() && sm2.getBackgroundListen()
                         if (wakeOn) resumeWakeSoon(300L)
